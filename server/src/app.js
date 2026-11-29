@@ -175,7 +175,8 @@ export function createApp() {
       // Reuse the existing spelling of an institution so "Demo University" and "demo university" cannot split scoping.
       const existingInstitution = await User.findOne({ institution: new RegExp(`^${escapeRegex(input.institution)}$`, 'i') }).select('institution').lean();
       if (existingInstitution) input.institution = existingInstitution.institution;
-      const user = await User.create({ ...input, ...institutionParts, role: 'student', institutionVerifiedAt: null, passwordHash: await hashPassword(input.password) });
+      const { password, ...profile } = input; // never pass the plaintext password into the model (strict schema would reject it)
+      const user = await User.create({ ...profile, ...institutionParts, role: 'student', institutionVerifiedAt: null, passwordHash: await hashPassword(password) });
       setSessionCookie(res, user);
       res.status(201).json({ user: publicUser(user) });
     } catch (err) { next(err); }
