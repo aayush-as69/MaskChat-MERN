@@ -10,9 +10,9 @@ export function scoreMentor(mentor, preferences = {}) {
   const wantedLanguages = (preferences.languages || []).map(value => String(value).toLowerCase());
   const mentorLanguages = (mentor.languages || []).map(value => String(value).toLowerCase());
   const languageMatches = wantedLanguages.filter(value => mentorLanguages.includes(value)).length;
-  const wantedTimes = (preferences.preferredTimes || []).map(value => String(value).toLowerCase());
-  const mentorTimes = (mentor.availabilityWindows || []).map(value => String(value).toLowerCase());
-  const timeMatches = wantedTimes.filter(value => mentorTimes.some(window => window.includes(value) || value.includes(window))).length;
+  const wantedTimes = (preferences.preferredTimes || []).map(value => String(value).trim().toLowerCase()).filter(Boolean);
+  const mentorTimes = (mentor.availabilityWindows || []).map(value => String(value).trim().toLowerCase()).filter(Boolean);
+  const timeMatches = wantedTimes.filter(value => mentorTimes.some(window => window && value && (window.includes(value) || value.includes(window)))).length;
   const timeMismatchPenalty = wantedTimes.length && mentorTimes.length && !timeMatches ? 4 : 0;
   return 10 + exact + partial + Math.min(6, languageMatches * 3) + Math.min(8, timeMatches * 4) - timeMismatchPenalty + Math.min(5, mentor.ratingAverage || 0) + Math.min(5, (mentor.ratingCount || 0) / 10);
 }
@@ -31,6 +31,6 @@ function matchReasons(mentor, preferences = {}) {
   const requestedLanguages = (preferences.languages || []).map(value => String(value).toLowerCase());
   if (requestedLanguages.some(value => (mentor.languages || []).some(language => String(language).toLowerCase() === value))) reasons.push('Language preference matches');
   const requestedTimes = (preferences.preferredTimes || []).map(value => String(value).toLowerCase());
-  if (requestedTimes.some(value => (mentor.availabilityWindows || []).some(window => String(window).toLowerCase().includes(value) || value.includes(String(window).toLowerCase())))) reasons.push('Preferred time matches');
+  if (requestedTimes.some(value => (mentor.availabilityWindows || []).some(window => String(window) && value && (String(window).toLowerCase().includes(value) || value.includes(String(window).toLowerCase()))))) reasons.push('Preferred time matches');
   return reasons;
 }

@@ -17,7 +17,13 @@ const schema = z.object({
   ALLOW_DEV_AUTH: z.enum(['true', 'false']).default('true'),
   DEMO_MODE: z.enum(['true', 'false']).default('false'),
   DEMO_SESSION_MINUTES: z.coerce.number().int().min(5).max(480).default(120),
-  ADMIN_EMAIL: z.string().email().default('moderator@example.edu'),
+  ADMIN_EMAIL: z.string().email().optional(),
+  TRUST_PROXY: z.string().optional(),
+  REDIS_URL: z.string().optional(),
+  RUN_WORKER: z.enum(['true', 'false']).default('true'),
+  SMTP_URL: z.string().optional(),
+  MAIL_FROM: z.string().default('MaskChat <no-reply@maskchat.local>'),
+  ID_RETENTION_DAYS: z.coerce.number().int().min(0).max(3650).default(0),
   INSTITUTION_DOMAINS: z.string().default('galgotiacollege.edu'),
   INSTITUTION_EMAIL_PATTERN: z.string().min(1).default('^[^.]+\\.(?<cohort>\\d{2})(?<institutionCode>[a-z]{3})(?<degreeCode>[a-z])(?<programCode>[a-z]{2,5})(?<studentCode>\\d+)@(?<domain>[^@]+)$'),
   REQUIRE_INSTITUTION_DOMAIN: z.enum(['true', 'false']).default('false'),
@@ -42,7 +48,11 @@ export const config = {
   DEMO_MODE: parsed.data.DEMO_MODE === 'true',
   INSTITUTION_DOMAINS: parsed.data.INSTITUTION_DOMAINS.split(',').map((x) => x.trim().toLowerCase()).filter(Boolean),
   INSTITUTION_EMAIL_PATTERN: parsed.data.INSTITUTION_EMAIL_PATTERN,
-  REQUIRE_INSTITUTION_DOMAIN: parsed.data.REQUIRE_INSTITUTION_DOMAIN === 'true'
+  REQUIRE_INSTITUTION_DOMAIN: parsed.data.REQUIRE_INSTITUTION_DOMAIN === 'true',
+  ADMIN_EMAIL: parsed.data.ADMIN_EMAIL?.toLowerCase(),
+  RUN_WORKER: parsed.data.RUN_WORKER === 'true',
+  // 'true' / number of hops / comma list of CIDRs, as accepted by Express.
+  TRUST_PROXY: ((raw) => raw === 'true' ? true : raw === 'false' ? false : /^\d+$/.test(raw) ? Number(raw) : raw)(parsed.data.TRUST_PROXY ?? (parsed.data.NODE_ENV === 'production' ? '1' : '0'))
 };
 try { new RegExp(config.INSTITUTION_EMAIL_PATTERN, 'i'); } catch { throw new Error('INSTITUTION_EMAIL_PATTERN must be a valid regular expression'); }
 if (config.NODE_ENV === 'production') {

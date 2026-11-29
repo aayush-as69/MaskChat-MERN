@@ -1,9 +1,12 @@
+# LOCAL DEVELOPMENT ONLY. This file sets NODE_ENV=development, ALLOW_DEV_AUTH=true and a known
+# secret, so the production safety checks in server/src/config.js do NOT run. For production use
+# docker-compose.prod.yml (or your platform's env) with real secrets.
 services:
   mongo:
     image: mongo:7
     restart: unless-stopped
     ports:
-      - "27017:27017"
+      - "127.0.0.1:27017:27017"
     volumes:
       - maskchat-mongo:/data/db
   api:

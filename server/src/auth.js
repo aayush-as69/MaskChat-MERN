@@ -13,12 +13,15 @@ export const cookieOptions = (maxAge = 1000 * 60 * 60 * 12) => ({
   path: '/', maxAge
 });
 export function signSession(user, { demo = false } = {}) {
-  const payload = { sub: String(user._id), role: user.role };
+  const payload = { sub: String(user._id), role: user.role, tv: user.tokenVersion || 0 };
   if (demo) payload.demo = true;
   return jwt.sign(payload, config.COOKIE_SECRET, { expiresIn: demo ? `${config.DEMO_SESSION_MINUTES}m` : '12h', issuer: 'maskchat' });
 }
 export async function hashPassword(password) { return bcrypt.hash(password, 12); }
-export async function checkPassword(password, hash) { return bcrypt.compare(password, hash); }
+// Compared against when the account does not exist so login timing does not reveal which emails are registered.
+const DUMMY_HASH = bcrypt.hashSync('maskchat-timing-equaliser', 12);
+export async function checkPassword(password, hash) { return bcrypt.compare(password, hash || DUMMY_HASH); }
+export function isCurrentToken(payload, user) { return (payload?.tv || 0) === (user?.tokenVersion || 0); }
 export function setSessionCookie(res, user, { demo = false } = {}) {
   res.cookie(COOKIE, signSession(user, { demo }), cookieOptions(demo ? config.DEMO_SESSION_MINUTES * 60_000 : undefined));
 }
@@ -28,8 +31,8 @@ export async function requireAuth(req, res, next) {
     const token = req.cookies?.[COOKIE];
     if (!token) return res.status(401).json({ error: 'Authentication required' });
     const payload = jwt.verify(token, config.COOKIE_SECRET, { issuer: 'maskchat' });
-    const user = await User.findById(payload.sub).select('+institutionVerifiedAt +email');
-    if (!user || user.isBanned) return res.status(401).json({ error: 'Session is no longer valid' });
+    const user = await User.findById(payload.sub).select('+institutionVerifiedAt +email +tokenVersion');
+    if (!user || user.isBanned || !isCurrentToken(payload, user)) return res.status(401).json({ error: 'Session is no longer valid' });
     if (user.isDemo) {
       // Demo accounts only work while DEMO_MODE is on and only with a token issued by /auth/demo.
       if (!config.DEMO_MODE || payload.demo !== true) return res.status(401).json({ error: 'Session is no longer valid' });
@@ -55,4 +58,15 @@ export function requireRole(...roles) {
 }
 export function publicUser(user) {
   return { id: String(user._id), alias: user.alias, role: user.role, institution: user.institution, interests: user.interests || [], isDemo: Boolean(user.isDemo) };
+}
+
+// Invalidate every token issued so far for the user behind this request (logout / password change).
+export async function revokeSessionFromRequest(req) {
+  const token = req.cookies?.[COOKIE];
+  if (!token) return;
+  try {
+    const payload = jwt.verify(token, config.COOKIE_SECRET, { issuer: 'maskchat' });
+    if (payload.demo) return; // demo accounts are shared; never revoke everyone's session
+    await User.updateOne({ _id: payload.sub, isDemo: false }, { $inc: { tokenVersion: 1 } });
+  } catch { /* expired or invalid tokens need no revocation */ }
 }

@@ -1,0 +1,24 @@
+# Production template. Every ${VAR} must be supplied (e.g. via an env file); nothing here is a usable secret.
+services:
+  api:
+    build: .
+    restart: unless-stopped
+    ports: ["4000:4000"]
+    volumes:
+      - maskchat-private-uploads:/app/server/private-uploads
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      CLIENT_ORIGIN: ${CLIENT_ORIGIN:?https origin of the web app}
+      MONGODB_URI: ${MONGODB_URI:?managed MongoDB URI}
+      COOKIE_SECRET: ${COOKIE_SECRET:?random 32+ char secret}
+      COOKIE_SECURE: "true"
+      ALLOW_DEV_AUTH: "false"
+      REQUIRE_INSTITUTION_DOMAIN: "true"
+      INSTITUTION_DOMAINS: ${INSTITUTION_DOMAINS:?comma-separated approved domains}
+      PRIVATE_UPLOAD_DIR: /app/server/private-uploads
+      TRUST_PROXY: ${TRUST_PROXY:-1}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      REDIS_URL: ${REDIS_URL:-}
+volumes:
+  maskchat-private-uploads:

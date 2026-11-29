@@ -30,7 +30,13 @@ function percentile(values, p) {
   const sorted = [...values].sort((a, b) => a - b);
   return Number(sorted[Math.min(sorted.length - 1, Math.floor((p / 100) * sorted.length))].toFixed(2));
 }
+let cached = null; let cachedAt = 0;
 export function snapshot() {
+  // Percentile sorts are O(n log n); admin dashboards poll, so serve a snapshot at most every 5s.
+  const nowMs = Date.now(); if (cached && nowMs - cachedAt < 5000) return cached;
+  cached = computeSnapshot(); cachedAt = nowMs; return cached;
+}
+function computeSnapshot() {
   prune(); const durations = requests.map(x => x.durationMs); const total = requests.length;
   const errors = requests.filter(x => x.status >= 500).length; const socketDurations = socketEvents.map(x => x.durationMs); const memory = process.memoryUsage();
   return { windowMs, capturedAt: new Date().toISOString(), http: { requests: total, errors5xx: errors, errorRate5xx: total ? Number((errors / total).toFixed(4)) : 0, status4xx: requests.filter(x => x.status >= 400 && x.status < 500).length, latencyMs: { p50: percentile(durations, 50), p95: percentile(durations, 95), p99: percentile(durations, 99) } }, socket: { events: socketEvents.length, errors: socketEvents.filter(x => !x.ok).length, latencyMs: { p50: percentile(socketDurations, 50), p95: percentile(socketDurations, 95), p99: percentile(socketDurations, 99) } }, process: { uptimeSeconds: Math.round(process.uptime()), rssBytes: memory.rss, heapUsedBytes: memory.heapUsed, heapTotalBytes: memory.heapTotal, eventLoopLagMs: Number((eventLoop.mean / 1e6).toFixed(2)), eventLoopP99Ms: Number((eventLoop.percentile(99) / 1e6).toFixed(2)) }, counters: Object.fromEntries(counters) };
@@ -44,4 +50,4 @@ export function evaluateAlerts(data = snapshot()) {
 }
 export function timed() { return performance.now(); }
 export function elapsed(start) { return Number((performance.now() - start).toFixed(2)); }
-export function resetObservabilityForTests() { requests.length = 0; socketEvents.length = 0; counters.clear(); eventLoop.reset(); }
+export function resetObservabilityForTests() { cached = null; requests.length = 0; socketEvents.length = 0; counters.clear(); eventLoop.reset(); }

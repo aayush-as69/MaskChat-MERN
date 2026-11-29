@@ -2,17 +2,27 @@ import { Server } from 'socket.io';
 import jwt from 'jsonwebtoken';
 import { User, Conversation, Message, UserBlock, MentorApplication } from './models.js';
 import { config } from './config.js';
+import { isCurrentToken } from './auth.js';
+import { containsContactDetails, PII_ERROR } from './pii.js';
 import { observeSocketEvent, timed, elapsed, incrementMetric } from './observability.js';
 
 const blockedWords = [/\b(?:kill yourself|go die)\b/i];
 function safeMessage(body) {
   const value = String(body || '').trim();
   if (!value || value.length > 4000) return { ok: false, error: 'Messages must be between 1 and 4000 characters.' };
-  if (/[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}/.test(value) || /\b(?:\+?\d[\d\s().-]{8,}\d)\b/.test(value)) {
-    return { ok: false, error: 'For your privacy, do not share email addresses or phone numbers.' };
-  }
+  if (containsContactDetails(value)) return { ok: false, error: PII_ERROR };
   if (blockedWords.some((pattern) => pattern.test(value))) return { ok: false, error: 'Please keep messages respectful.' };
   return { ok: true, value };
+}
+
+export async function attachRedisAdapter(io) {
+  if (!config.REDIS_URL) return false;
+  // Optional: required only when running more than one API instance (with sticky sessions).
+  const [{ createAdapter }, { createClient }] = await Promise.all([import('@socket.io/redis-adapter'), import('redis')]);
+  const pub = createClient({ url: config.REDIS_URL }); const sub = pub.duplicate();
+  await Promise.all([pub.connect(), sub.connect()]);
+  io.adapter(createAdapter(pub, sub));
+  return true;
 }
 
 export function attachSocketServer(httpServer) {
@@ -24,8 +34,8 @@ export function attachSocketServer(httpServer) {
       const token = cookie.split(';').map((part) => part.trim()).find((part) => part.startsWith('maskchat_session='))?.split('=').slice(1).join('=');
       if (!token) return next(new Error('Authentication required'));
       const payload = jwt.verify(decodeURIComponent(token), config.COOKIE_SECRET, { issuer: 'maskchat' });
-      const user = await User.findById(payload.sub).select('+institutionVerifiedAt');
-      if (!user || user.isBanned) return next(new Error('Authentication required'));
+      const user = await User.findById(payload.sub).select('+institutionVerifiedAt +tokenVersion');
+      if (!user || user.isBanned || !isCurrentToken(payload, user)) return next(new Error('Authentication required'));
       if (user.isDemo) { if (!config.DEMO_MODE || payload.demo !== true) return next(new Error('Authentication required')); }
       else if (config.NODE_ENV === 'production' && !user.institutionVerifiedAt) return next(new Error('Authentication required'));
       socket.data.user = { id: String(user._id), alias: user.alias, role: user.role };
@@ -37,6 +47,9 @@ export function attachSocketServer(httpServer) {
     socket.join(`user:${socket.data.user.id}`);
     const messageTimes = [];
     const joinTimes = [];
+    // Membership cache for best-effort typing events only; sends always re-check the database.
+    const memberCache = new Map();
+    let lastTyping = 0;
     socket.on('conversation:join', async ({ conversationId } = {}, ack = () => {}) => {
       const started = timed();
       try {
@@ -62,7 +75,7 @@ export function attachSocketServer(httpServer) {
         if (typeof conversationId !== 'string' || typeof clientMessageId !== 'string' || clientMessageId.length > 100) return ack({ error: 'Invalid message payload' });
         const checked = safeMessage(body);
         if (!checked.ok) return ack({ error: checked.error });
-        const convo = await Conversation.findOne({ _id: conversationId, members: socket.data.user.id });
+        const convo = await Conversation.findOne({ _id: conversationId, members: socket.data.user.id }).select('members').lean();
         if (!convo) return ack({ error: 'Conversation not found' });
         if (socket.data.user.role === 'mentor' && !await MentorApplication.exists({ applicant: socket.data.user.id, status: 'approved' })) return ack({ error: 'Mentor privileges are not currently approved.' });
         const blocked = await UserBlock.exists({ $or: [
@@ -75,8 +88,7 @@ export function attachSocketServer(httpServer) {
           { $setOnInsert: { conversation: convo._id, sender: socket.data.user.id, senderAlias: socket.data.user.alias, body: checked.value, clientMessageId } },
           { upsert: true, new: true, runValidators: true }
         );
-        convo.lastMessageAt = message.createdAt;
-        await convo.save();
+        await Conversation.updateOne({ _id: convo._id }, { $max: { lastMessageAt: message.createdAt } });
         const event = {
           id: String(message._id), conversationId, senderId: String(message.sender),
           senderAlias: message.senderAlias, body: message.body, createdAt: message.createdAt,
@@ -94,12 +106,22 @@ export function attachSocketServer(httpServer) {
     });
     socket.on('conversation:typing', async ({ conversationId, typing } = {}) => {
       if (typeof conversationId !== 'string' || conversationId.length > 100) return;
+      const now = Date.now();
+      // Always let "stopped typing" through; throttle "started typing" to one event per second.
+      if (typing && now - lastTyping < 1000) return;
+      if (typing) lastTyping = now;
       try {
-        const convo = await Conversation.findOne({ _id: conversationId, members: socket.data.user.id }).select('members');
-        if (!convo) return;
+        let entry = memberCache.get(conversationId);
+        if (!entry || entry.expires < now) {
+          const convo = await Conversation.findOne({ _id: conversationId, members: socket.data.user.id }).select('members').lean();
+          if (!convo) { memberCache.delete(conversationId); return; }
+          if (memberCache.size > 50) memberCache.clear();
+          entry = { members: convo.members.map(String), expires: now + 30_000 };
+          memberCache.set(conversationId, entry);
+        }
         const event = { conversationId, alias: socket.data.user.alias, typing: Boolean(typing) };
-        for (const memberId of convo.members) {
-          if (String(memberId) !== socket.data.user.id) io.to(`user:${String(memberId)}`).emit('conversation:typing', event);
+        for (const memberId of entry.members) {
+          if (memberId !== socket.data.user.id) io.to(`user:${memberId}`).emit('conversation:typing', event);
         }
       } catch { /* Typing indicators are best-effort and must not affect messaging. */ }
     });

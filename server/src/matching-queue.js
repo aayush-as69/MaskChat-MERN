@@ -17,15 +17,20 @@ async function nextEligibleCandidate(request, exclude = new Set()) {
   return rankMentors(eligible.filter(profile => approvedIds.has(String(profile.user._id))).map(profile => ({ ...profile.toObject(), user: profile.user })), { topic: request.topic, institution: request.institution, format: request.format, languages: request.preferences?.languages || [], preferredTimes: request.preferences?.preferredTimes || [] });
 }
 
-async function isEligibleCandidate(request, candidateId) {
-  if (!candidateId || String(candidateId) === String(request.requester)) return false;
-  const [user, profile, approved, blocked] = await Promise.all([
-    User.findOne({ _id: candidateId, institution: request.institution, isBanned: false }).select('_id alias institution'),
-    MentorProfile.findOne({ user: candidateId, available: true, sessionFormats: request.format }),
-    MentorApplication.exists({ applicant: candidateId, status: 'approved' }),
-    UserBlock.exists({ $or: [{ blocker: request.requester, blocked: candidateId }, { blocker: candidateId, blocked: request.requester }] })
+// Batched eligibility: 4 queries for any number of candidates instead of 4 per candidate.
+export async function eligibleCandidateMap(request, candidateIds) {
+  const ids = [...new Set(candidateIds.map(String))].filter((id) => id && id !== String(request.requester));
+  if (!ids.length) return new Map();
+  const [users, profiles, approved, blocks] = await Promise.all([
+    User.find({ _id: { $in: ids }, institution: request.institution, isBanned: false }).select('_id alias institution').lean(),
+    MentorProfile.find({ user: { $in: ids }, available: true, sessionFormats: request.format }).select('user').lean(),
+    MentorApplication.find({ applicant: { $in: ids }, status: 'approved' }).select('applicant').lean(),
+    UserBlock.find({ $or: [{ blocker: request.requester, blocked: { $in: ids } }, { blocker: { $in: ids }, blocked: request.requester }] }).select('blocker blocked').lean()
   ]);
-  return user && profile && approved && !blocked ? { user, profile } : null;
+  const hasProfile = new Set(profiles.map((p) => String(p.user)));
+  const isApproved = new Set(approved.map((a) => String(a.applicant)));
+  const blocked = new Set(blocks.map((b) => String(b.blocker) === String(request.requester) ? String(b.blocked) : String(b.blocker)));
+  return new Map(users.filter((u) => hasProfile.has(String(u._id)) && isApproved.has(String(u._id)) && !blocked.has(String(u._id))).map((u) => [String(u._id), u]));
 }
 
 export async function processMatchingQueueBatch({ limit = 25, now = new Date() } = {}) {
@@ -81,13 +86,15 @@ export async function processMatchingQueueBatch({ limit = 25, now = new Date() }
       let candidate = null;
       let candidateUser = null;
       const remaining = [...(claimed.candidates || [])];
+      const untried = remaining.filter((possible) => possible.mentor && !tried.has(String(possible.mentor)));
+      const eligibleMap = await eligibleCandidateMap(claimed, untried.map((possible) => possible.mentor));
       while (remaining.length && !candidate) {
         const possible = remaining.shift();
         const id = String(possible.mentor || '');
         if (!id || tried.has(id)) continue;
         tried.add(id);
-        const eligible = await isEligibleCandidate(claimed, id);
-        if (eligible) { candidate = possible; candidateUser = eligible.user; }
+        const eligible = eligibleMap.get(id);
+        if (eligible) { candidate = possible; candidateUser = eligible; }
       }
 
       if (!candidate) {

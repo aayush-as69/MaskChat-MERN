@@ -1,0 +1,11 @@
+.git
+.github
+node_modules
+**/node_modules
+client/dist
+**/private-uploads
+.env
+.env.*
+!.env.example
+docs
+*.log

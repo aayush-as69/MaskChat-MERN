@@ -1,11 +1,12 @@
 import mongoose from 'mongoose';
 
 const { Schema, model } = mongoose;
+const normalizeSpace = (v) => (typeof v === 'string' ? v.trim().replace(/\s+/g, ' ') : v);
 const userSchema = new Schema({
   email: { type: String, required: true, unique: true, lowercase: true, trim: true, select: false },
   passwordHash: { type: String, required: true, select: false },
   role: { type: String, enum: ['student', 'mentor', 'moderator', 'institution_admin', 'admin'], default: 'student', index: true },
-  institution: { type: String, required: true, trim: true, maxlength: 120 },
+  institution: { type: String, required: true, trim: true, maxlength: 120, set: normalizeSpace },
   institutionCode: { type: String, trim: true, lowercase: true, maxlength: 12 },
   degreeCode: { type: String, trim: true, lowercase: true, maxlength: 12 },
   programCode: { type: String, trim: true, lowercase: true, maxlength: 20 },
@@ -18,6 +19,9 @@ const userSchema = new Schema({
   isBanned: { type: Boolean, default: false, index: true },
   // Shared public-demo accounts. Only usable through POST /auth/demo while DEMO_MODE=true.
   isDemo: { type: Boolean, default: false, index: true },
+  // Bumped on logout / password change so previously issued JWTs stop working.
+  tokenVersion: { type: Number, default: 0, select: false },
+  deletedAt: { type: Date, default: null, select: false },
   createdAt: { type: Date, default: Date.now }
 }, { timestamps: true, strict: 'throw' });
 userSchema.index({ institution: 1, role: 1, isBanned: 1 });
@@ -46,6 +50,8 @@ const sessionSchema = new Schema({
   scheduledAt: { type: Date },
   startedAt: { type: Date },
   endedAt: { type: Date },
+  rating: { type: Number, min: 1, max: 5, select: false },
+  ratedAt: { type: Date },
   takeaway: { type: String, default: '', maxlength: 2000 },
   description: { type: String, default: '', maxlength: 1500 },
   maxParticipants: { type: Number, min: 2, max: 50, default: 8 },
@@ -57,6 +63,8 @@ const sessionSchema = new Schema({
 }, { timestamps: true, strict: 'throw' });
 sessionSchema.index({ student: 1, mentor: 1, status: 1 });
 sessionSchema.index({ activePairKey: 1 }, { unique: true, sparse: true });
+sessionSchema.index({ participants: 1, format: 1, createdAt: -1 });
+sessionSchema.index({ format: 1, status: 1, scheduledAt: 1 });
 sessionSchema.index({ matchRequest: 1 }, { unique: true, sparse: true });
 
 const conversationSchema = new Schema({
@@ -75,11 +83,12 @@ const messageSchema = new Schema({
   createdAt: { type: Date, default: Date.now }
 }, { timestamps: true, strict: 'throw' });
 messageSchema.index({ conversation: 1, sender: 1, clientMessageId: 1 }, { unique: true });
-messageSchema.index({ conversation: 1, createdAt: -1 });
+messageSchema.index({ conversation: 1, createdAt: -1, _id: -1 });
 
 const reportSchema = new Schema({
   reporter: { type: Schema.Types.ObjectId, ref: 'User', required: true },
   reportedUser: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+  institution: { type: String, maxlength: 120, index: true },
   conversation: { type: Schema.Types.ObjectId, ref: 'Conversation' },
   message: { type: Schema.Types.ObjectId, ref: 'Message' },
   reason: { type: String, enum: ['harassment', 'inappropriate_content', 'safety_concern', 'spam', 'other'], required: true },
@@ -101,6 +110,10 @@ const notificationSchema = new Schema({
   message: { type: String, required: true, maxlength: 300 },
   readAt: { type: Date, default: null }
 }, { timestamps: true, strict: 'throw' });
+notificationSchema.index({ user: 1, createdAt: -1 });
+notificationSchema.index({ user: 1, readAt: 1 });
+// Retention: notifications are transient.
+notificationSchema.index({ createdAt: 1 }, { expireAfterSeconds: 90 * 24 * 3600 });
 
 const auditSchema = new Schema({
   actor: { type: Schema.Types.ObjectId, ref: 'User' },
@@ -110,11 +123,12 @@ const auditSchema = new Schema({
   metadata: { type: Schema.Types.Mixed, default: {} }
 }, { timestamps: true, strict: 'throw' });
 auditSchema.index({ createdAt: -1 });
+auditSchema.index({ createdAt: 1 }, { expireAfterSeconds: 365 * 24 * 3600 });
 
 
 const mentorApplicationSchema = new Schema({
   applicant: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
-  institution: { type: String, required: true, trim: true, maxlength: 120, index: true },
+  institution: { type: String, required: true, trim: true, maxlength: 120, index: true, set: normalizeSpace },
   pathway: { type: String, enum: ['senior', 'junior_exception'], required: true },
   skills: [{ type: String, trim: true, maxlength: 60 }],
   evidence: { type: String, default: '', maxlength: 2500 },
@@ -136,6 +150,7 @@ const mentorApplicationSchema = new Schema({
   revokedAt: { type: Date }
 }, { timestamps: true, strict: 'throw' });
 mentorApplicationSchema.index({ applicant: 1, status: 1 });
+mentorApplicationSchema.index({ institution: 1, status: 1, createdAt: 1 });
 mentorApplicationSchema.index({ 'document.storageName': 1 }, { sparse: true });
 
 const mentorRecommendationSchema = new Schema({
@@ -150,6 +165,7 @@ const mentorRecommendationSchema = new Schema({
 }, { timestamps: true, strict: 'throw' });
 mentorRecommendationSchema.index({ application: 1, mentor: 1 }, { unique: true });
 mentorRecommendationSchema.index({ applicant: 1, institution: 1 });
+mentorRecommendationSchema.index({ application: 1, institution: 1, decision: 1, status: 1 });
 
 const forumCategorySchema = new Schema({
   name: { type: String, required: true, trim: true, maxlength: 80, unique: true },
@@ -202,7 +218,8 @@ const aiUsageSchema = new Schema({
   inputChars: { type: Number, min: 0 },
   outputChars: { type: Number, min: 0 }
 }, { timestamps: true, strict: 'throw' });
-aiUsageSchema.index({ user: 1, createdAt: -1 });
+aiUsageSchema.index({ user: 1, status: 1, createdAt: -1 });
+aiUsageSchema.index({ createdAt: 1 }, { expireAfterSeconds: 90 * 24 * 3600 });
 
 
 const matchRequestSchema = new Schema({
@@ -224,6 +241,14 @@ const matchRequestSchema = new Schema({
 matchRequestSchema.index({ institution: 1, status: 1, createdAt: 1 });
 matchRequestSchema.index({ requester: 1, status: 1 });
 matchRequestSchema.index({ requester: 1 }, { unique: true, partialFilterExpression: { status: { $in: ['queued', 'offered', 'processing', 'accepting'] } } });
+
+const passwordResetSchema = new Schema({
+  user: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+  tokenHash: { type: String, required: true, unique: true },
+  expiresAt: { type: Date, required: true },
+  usedAt: { type: Date, default: null }
+}, { timestamps: true, strict: 'throw' });
+passwordResetSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 
 const operationalIncidentSchema = new Schema({
   severity: { type: String, enum: ['low', 'medium', 'high', 'critical'], default: 'medium', index: true },
@@ -256,4 +281,5 @@ export const ForumReply = mongoose.models.ForumReply || model('ForumReply', foru
 export const ForumVote = mongoose.models.ForumVote || model('ForumVote', forumVoteSchema);
 export const AIUsage = mongoose.models.AIUsage || model('AIUsage', aiUsageSchema);
 export const MatchRequest = mongoose.models.MatchRequest || model('MatchRequest', matchRequestSchema);
+export const PasswordReset = mongoose.models.PasswordReset || model('PasswordReset', passwordResetSchema);
 export const OperationalIncident = mongoose.models.OperationalIncident || model('OperationalIncident', operationalIncidentSchema);
