@@ -32,7 +32,7 @@
     "eslint": "^9.17.0",
     "globals": "^15.14.0",
     "socket.io-client": "^4.8.4",
-    "supertest": "^7.0.0"
+    "supertest": "^7.3.2"
   },
   "optionalDependencies": {
     "@socket.io/redis-adapter": "^8.3.0",
