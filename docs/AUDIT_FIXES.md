@@ -23,3 +23,15 @@ Addresses the MaskChat-MERN full audit. Changes are uncommitted in the working t
 - S3 storage / encryption at rest for ID documents; SSO/OIDC.
 - Reports created before this change have no `institution`, so only platform admins see them.
 - Integration tests (`npm --workspace server run test:integration`, needs `MONGO_TEST_URI`) were written but could not be run where this was developed (no MongoDB available).
+
+## Round 3 (audit follow-up)
+- B1 mentor list filtered by tenant/ban/block/approval in MongoDB before the cap.
+- B2 logout, password change/reset, ban and account deletion disconnect live sockets.
+- B3 only credential endpoints share the 30/15-minute limiter; `/auth/me` does not.
+- B4 chat Report and Block UI; B8 older-message paging and refetch on reconnect.
+- B5 native `bcrypt`; B6 group-session tenant filter in MongoDB; B7 ratings need messages from both sides.
+- B9 AI/forum limiters keyed per account; reset mail limited to one per 2 minutes per account.
+- B10 contact-detail filter no longer flags ordinary sentences; B11 retention windows configurable.
+- Structure: `app.js` split into `routes/*.js` + `helpers.js`; client split into `ui.jsx` + lazy `pages/*.jsx` (initial bundle ~375 kB to ~181 kB).
+- New: OIDC SSO (untested against a real IdP), token-protected Prometheus `/api/v1/metrics`, accessible dialogs, skip link, reduced motion.
+- Tests: realtime (handshake, non-member send, socket kick), tenancy, reset flow, Redis two-instance (CI); image build and smoke test job; Dependabot.
