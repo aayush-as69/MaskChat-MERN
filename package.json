@@ -16,7 +16,7 @@
     "seed": "npm --workspace server run seed"
   },
   "devDependencies": {
-    "concurrently": "^9.1.2"
+    "concurrently": "^10.0.7"
   },
   "engines": {
     "node": ">=20"
