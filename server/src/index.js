@@ -2,7 +2,7 @@ import http from 'node:http';
 import mongoose from 'mongoose';
 import { config } from './config.js';
 import { createApp } from './app.js';
-import { attachSocketServer, attachRedisAdapter } from './socket.js';
+import { attachSocketServer, attachRedisAdapter, closeRedisAdapter } from './socket.js';
 import { processMatchingQueueBatch } from './matching-queue.js';
 import { purgeExpiredIdDocuments } from './retention.js';
 import { promoteBootstrapAdmin } from './bootstrap.js';
@@ -34,7 +34,7 @@ async function start() {
 async function shutdown(signal) {
   logger.info('shutting_down', { signal });
   io.close();
-  server.close(async () => { await mongoose.disconnect(); process.exit(0); });
+  server.close(async () => { await closeRedisAdapter(io); await mongoose.disconnect(); process.exit(0); });
   setTimeout(() => process.exit(1), 10000).unref();
 }
 process.on('SIGTERM', () => shutdown('SIGTERM'));

@@ -8,12 +8,12 @@ const skip = uri && redis ? false : 'MONGO_TEST_URI and REDIS_URL required';
 process.env.NODE_ENV = 'test'; process.env.CLIENT_ORIGIN = 'http://localhost:5173';
 if (uri) process.env.MONGODB_URI = uri;
 
-let mongoose; let models; let ioClient; const instances = [];
+let mongoose; let models; let ioClient; let closeRedis; const instances = [];
 before(async () => {
   if (skip) return;
   ({ default: mongoose } = await import('mongoose')); ({ io: ioClient } = await import('socket.io-client'));
   models = await import('../models.js');
-  const { createApp } = await import('../app.js'); const { attachSocketServer, attachRedisAdapter } = await import('../socket.js');
+  const { createApp } = await import('../app.js'); const sock = await import('../socket.js'); const { attachSocketServer, attachRedisAdapter } = sock; closeRedis = sock.closeRedisAdapter;
   await mongoose.connect(uri); await mongoose.connection.dropDatabase();
   await Promise.all(Object.values(models).filter((m) => m?.syncIndexes).map((m) => m.syncIndexes()));
   for (let i = 0; i < 2; i++) {
@@ -22,7 +22,7 @@ before(async () => {
     await new Promise((r) => server.listen(0, r)); instances.push({ server, io, base: `http://127.0.0.1:${server.address().port}` });
   }
 });
-after(async () => { if (skip) return; for (const i of instances) { i.io.close(); await new Promise((r) => i.server.close(r)); } await mongoose.connection.dropDatabase(); await mongoose.disconnect(); });
+after(async () => { if (skip) return; for (const i of instances) { i.io.close(); await closeRedis(i.io); await new Promise((r) => i.server.close(r)); } await mongoose.connection.dropDatabase(); await mongoose.disconnect(); });
 
 async function login(base, email, alias) {
   const jar = new Map();

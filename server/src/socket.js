@@ -22,8 +22,11 @@ export async function attachRedisAdapter(io) {
   const pub = createClient({ url: config.REDIS_URL }); const sub = pub.duplicate();
   await Promise.all([pub.connect(), sub.connect()]);
   io.adapter(createAdapter(pub, sub));
+  io.redisClients = [pub, sub]; // closed on shutdown so the process can exit cleanly
   return true;
 }
+
+export async function closeRedisAdapter(io) { await Promise.allSettled((io.redisClients || []).map((c) => c.quit())); }
 
 export function attachSocketServer(httpServer) {
   const io = new Server(httpServer, { cors: { origin: config.CLIENT_ORIGIN, credentials: true }, maxHttpBufferSize: 1e5 });
