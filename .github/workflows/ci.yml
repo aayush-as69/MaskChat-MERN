@@ -23,7 +23,7 @@ jobs:
       matrix:
         node: [20, 22]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
@@ -45,7 +45,7 @@ jobs:
         image: mongo:7
         ports: ['27017:27017']
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build API image
         run: docker build -t maskchat-api:ci .
       - name: Smoke test the image (production config, readiness, health, non-root)
