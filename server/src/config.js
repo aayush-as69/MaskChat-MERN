@@ -22,6 +22,13 @@ const schema = z.object({
   REDIS_URL: z.string().optional(),
   RUN_WORKER: z.enum(['true', 'false']).default('true'),
   SMTP_URL: z.string().optional(),
+  OIDC_ISSUER: z.string().url().optional(),
+  OIDC_CLIENT_ID: z.string().optional(),
+  OIDC_CLIENT_SECRET: z.string().optional(),
+  OIDC_REDIRECT_URI: z.string().url().optional(),
+  // JSON map of verified email domain -> institution name, e.g. {"college.edu":"Example University"}
+  SSO_INSTITUTION_MAP: z.string().default('{}'),
+  METRICS_TOKEN: z.string().min(16).optional(),
   MAIL_FROM: z.string().default('MaskChat <no-reply@maskchat.local>'),
   NOTIFICATION_RETENTION_DAYS: z.coerce.number().int().min(7).max(3650).default(90),
   AUDIT_RETENTION_DAYS: z.coerce.number().int().min(30).max(3650).default(180),
@@ -52,6 +59,8 @@ export const config = {
   INSTITUTION_EMAIL_PATTERN: parsed.data.INSTITUTION_EMAIL_PATTERN,
   REQUIRE_INSTITUTION_DOMAIN: parsed.data.REQUIRE_INSTITUTION_DOMAIN === 'true',
   ADMIN_EMAIL: parsed.data.ADMIN_EMAIL?.toLowerCase(),
+  SSO_ENABLED: Boolean(parsed.data.OIDC_ISSUER && parsed.data.OIDC_CLIENT_ID && parsed.data.OIDC_CLIENT_SECRET && parsed.data.OIDC_REDIRECT_URI),
+  SSO_INSTITUTION_MAP: (() => { try { const v = JSON.parse(parsed.data.SSO_INSTITUTION_MAP); return v && typeof v === 'object' ? v : {}; } catch { return {}; } })(),
   RUN_WORKER: parsed.data.RUN_WORKER === 'true',
   // 'true' / number of hops / comma list of CIDRs, as accepted by Express.
   TRUST_PROXY: ((raw) => raw === 'true' ? true : raw === 'false' ? false : /^\d+$/.test(raw) ? Number(raw) : raw)(parsed.data.TRUST_PROXY ?? (parsed.data.NODE_ENV === 'production' ? '1' : '0'))

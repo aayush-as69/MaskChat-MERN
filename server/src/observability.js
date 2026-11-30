@@ -51,3 +51,14 @@ export function evaluateAlerts(data = snapshot()) {
 export function timed() { return performance.now(); }
 export function elapsed(start) { return Number((performance.now() - start).toFixed(2)); }
 export function resetObservabilityForTests() { cached = null; requests.length = 0; socketEvents.length = 0; counters.clear(); eventLoop.reset(); }
+
+// Prometheus text exposition for scrapers; counters are cumulative, gauges come from the rolling window snapshot.
+export function prometheusText() {
+  const data = snapshot(); const lines = [];
+  for (const [name, value] of counters) { const metric = `maskchat_${name.replace(/[^a-zA-Z0-9_]/g, '_')}`; lines.push(`# TYPE ${metric} counter`, `${metric} ${value}`); }
+  const gauge = (name, value) => { if (Number.isFinite(value)) lines.push(`# TYPE maskchat_${name} gauge`, `maskchat_${name} ${value}`); };
+  gauge('http_error_rate_5xx', data.http.errorRate5xx); gauge('http_requests_window', data.http.requests);
+  gauge('http_latency_p95_ms', data.http.latencyMs.p95); gauge('event_loop_p99_ms', data.process.eventLoopP99Ms);
+  gauge('process_uptime_seconds', Math.round(process.uptime()));
+  return `${lines.join('\n')}\n`;
+}
