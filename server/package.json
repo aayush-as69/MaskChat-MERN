@@ -10,7 +10,7 @@
     "seed": "node src/seed.js",
     "lint": "eslint src",
     "migrate:message-idempotency": "node scripts/migrate-message-idempotency-index.js",
-    "test:integration": "node --test src/integration/*.integration.js"
+    "test:integration": "node --test --test-concurrency=1 src/integration/*.integration.js"
   },
   "dependencies": {
     "bcrypt": "^6.0.0",
