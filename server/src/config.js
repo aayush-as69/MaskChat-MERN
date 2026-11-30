@@ -23,6 +23,8 @@ const schema = z.object({
   RUN_WORKER: z.enum(['true', 'false']).default('true'),
   SMTP_URL: z.string().optional(),
   MAIL_FROM: z.string().default('MaskChat <no-reply@maskchat.local>'),
+  NOTIFICATION_RETENTION_DAYS: z.coerce.number().int().min(7).max(3650).default(90),
+  AUDIT_RETENTION_DAYS: z.coerce.number().int().min(30).max(3650).default(180),
   ID_RETENTION_DAYS: z.coerce.number().int().min(0).max(3650).default(0),
   INSTITUTION_DOMAINS: z.string().default('galgotiacollege.edu'),
   INSTITUTION_EMAIL_PATTERN: z.string().min(1).default('^[^.]+\\.(?<cohort>\\d{2})(?<institutionCode>[a-z]{3})(?<degreeCode>[a-z])(?<programCode>[a-z]{2,5})(?<studentCode>\\d+)@(?<domain>[^@]+)$'),
@@ -37,7 +39,7 @@ const schema = z.object({
 });
 const parsed = schema.safeParse(process.env);
 if (!parsed.success) {
-  console.error('Invalid environment configuration:', parsed.error.flatten().fieldErrors);
+  console.error('Invalid environment configuration:', parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`));
   process.exit(1);
 }
 export const config = {

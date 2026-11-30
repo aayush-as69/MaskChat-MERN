@@ -118,9 +118,10 @@ function publicForumPost(post, currentUserId) {
 
 export function createApp() {
   const app = express();
-  const aiLimiter = rateLimit({ windowMs: 60_000, limit: 8, standardHeaders: true, legacyHeaders: false });
-  const forumWriteLimiter = rateLimit({ windowMs: 60_000, limit: 20, standardHeaders: true, legacyHeaders: false });
   const userKey = (req) => (req.user ? `u:${req.user._id}` : req.ip);
+  // These run after requireAuth, so key by account: shared campus NAT IPs must not throttle everyone together.
+  const aiLimiter = rateLimit({ windowMs: 60_000, limit: 8, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
+  const forumWriteLimiter = rateLimit({ windowMs: 60_000, limit: 20, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
   const userLimiter = rateLimit({ windowMs: 60_000, limit: 300, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
   const heavyWriteLimiter = rateLimit({ windowMs: 60_000, limit: 20, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
   const idUploadLimiter = rateLimit({ windowMs: 60 * 60_000, limit: 5, standardHeaders: true, legacyHeaders: false });
@@ -154,7 +155,8 @@ export function createApp() {
     }
     next();
   });
-  app.use('/api/v1/auth', rateLimit({ windowMs: 15 * 60_000, limit: 30, standardHeaders: true, legacyHeaders: false }));
+  const credentialLimiter = rateLimit({ windowMs: 15 * 60_000, limit: 30, standardHeaders: true, legacyHeaders: false });
+  for (const route of ['login', 'register', 'forgot-password', 'reset-password', 'change-password']) app.use(`/api/v1/auth/${route}`, credentialLimiter);
   app.get('/api/v1/health', (_req, res) => res.set('Cache-Control', 'no-store').json({ status: 'ok', service: 'maskchat-api', uptimeSeconds: Math.round(process.uptime()) }));
   app.get('/api/v1/ready', (_req, res) => { const ready = User.db.readyState === 1; res.set('Cache-Control', 'no-store').status(ready ? 200 : 503).json({ status: ready ? 'ready' : 'not_ready', database: ready ? 'connected' : 'disconnected' }); });
 
@@ -209,14 +211,17 @@ export function createApp() {
       res.json({ user: publicUser(user) });
     } catch (err) { next(err); }
   });
-  app.post('/api/v1/auth/logout', async (req, res) => { await revokeSessionFromRequest(req).catch(() => {}); clearSessionCookie(res); res.json({ ok: true }); });
+  // Revocation must also end live sockets, otherwise a banned/logged-out user keeps chatting until the tab closes.
+  const kickSockets = (userId) => { try { req_io()?.in(`user:${userId}`).disconnectSockets(true); } catch { /* best effort */ } };
+  let ioRef = null; const req_io = () => ioRef; app.set('setIo', (io) => { ioRef = io; });
+  app.post('/api/v1/auth/logout', async (req, res) => { const uid = await revokeSessionFromRequest(req).catch(() => null); if (uid) kickSockets(uid); clearSessionCookie(res); res.json({ ok: true }); });
   app.post('/api/v1/auth/change-password', requireAuth, userLimiter, blockDemo, async (req, res, next) => {
     try {
       const input = z.object({ currentPassword: z.string().min(1).max(128), newPassword: z.string().min(10).max(128) }).strict().parse(req.body);
       const user = await User.findById(req.user._id).select('+passwordHash +tokenVersion');
       if (!await checkPassword(input.currentPassword, user.passwordHash)) return res.status(401).json({ error: 'Current password is incorrect.' });
       user.passwordHash = await hashPassword(input.newPassword); user.tokenVersion = (user.tokenVersion || 0) + 1; await user.save();
-      setSessionCookie(res, user);
+      setSessionCookie(res, user); kickSockets(String(user._id));
       await AuditLog.create({ actor: user._id, action: 'account.password_changed', targetType: 'User', targetId: String(user._id) });
       res.json({ ok: true });
     } catch (err) { next(err); }
@@ -226,6 +231,8 @@ export function createApp() {
       const { email } = z.object({ email: z.string().email().max(254).transform((v) => v.toLowerCase()) }).strict().parse(req.body);
       const user = await User.findOne({ email, isDemo: false, isBanned: false }).select('_id +email');
       if (user) {
+        // One mail per 2 minutes per account so the endpoint cannot be used to flood a victim's inbox.
+        if (await PasswordReset.exists({ user: user._id, expiresAt: { $gt: new Date(Date.now() + 28 * 60_000) } })) return res.json({ ok: true, message: 'If that account exists, a reset link has been sent.' });
         const raw = crypto.randomBytes(32).toString('hex');
         await PasswordReset.deleteMany({ user: user._id });
         await PasswordReset.create({ user: user._id, tokenHash: crypto.createHash('sha256').update(raw).digest('hex'), expiresAt: new Date(Date.now() + 30 * 60_000) });
@@ -240,7 +247,7 @@ export function createApp() {
       const input = z.object({ token: z.string().regex(/^[a-f0-9]{64}$/), password: z.string().min(10).max(128) }).strict().parse(req.body);
       const reset = await PasswordReset.findOneAndUpdate({ tokenHash: crypto.createHash('sha256').update(input.token).digest('hex'), usedAt: null, expiresAt: { $gt: new Date() } }, { $set: { usedAt: new Date() } });
       if (!reset) return res.status(400).json({ error: 'This reset link is invalid or has expired.' });
-      await User.updateOne({ _id: reset.user }, { $set: { passwordHash: await hashPassword(input.password) }, $inc: { tokenVersion: 1 } });
+      await User.updateOne({ _id: reset.user }, { $set: { passwordHash: await hashPassword(input.password) }, $inc: { tokenVersion: 1 } }); kickSockets(String(reset.user));
       await AuditLog.create({ actor: reset.user, action: 'account.password_reset', targetType: 'User', targetId: String(reset.user) });
       res.json({ ok: true });
     } catch (err) { next(err); }
@@ -272,11 +279,12 @@ export function createApp() {
       const topic = String(req.query.topic || '').slice(0, 100);
       const blocks = await UserBlock.find({ $or: [{ blocker: req.user._id }, { blocked: req.user._id }] }).select('blocker blocked').lean();
       const blockedIds = blocks.map((b) => String(b.blocker) === String(req.user._id) ? b.blocked : b.blocker);
-      // Institution, ban and block filters run in MongoDB; only candidates (capped) reach the JS ranker.
-      const profiles = (await MentorProfile.find({ available: true, user: { $ne: req.user._id } }).sort({ ratingCount: -1, ratingAverage: -1 }).limit(500)
-        .populate({ path: 'user', match: { institution: req.user.institution, isBanned: false, _id: { $nin: blockedIds } }, select: 'alias role institution interests' }).lean()).filter((p) => p.user);
-      const approved = await MentorApplication.find({ applicant: { $in: profiles.map((p) => p.user._id) }, status: 'approved' }).select('applicant').lean();
-      const eligibleSet = new Set(approved.map((a) => String(a.applicant)));
+      // Tenant, ban, block and approval filters run in MongoDB BEFORE the cap, so a large other-institution pool can never starve this one.
+      const tenantUsers = await User.find({ _id: { $nin: [...blockedIds, req.user._id] }, institution: req.user.institution, isBanned: false }).select('_id').lean();
+      const tenantIds = (await MentorApplication.distinct('applicant', { applicant: { $in: tenantUsers.map((u) => u._id) }, status: 'approved' })).map((id) => ({ _id: id }));
+      const profiles = (await MentorProfile.find({ available: true, user: { $in: tenantIds.map((u) => u._id) } }).sort({ ratingCount: -1, ratingAverage: -1 }).limit(500)
+        .populate({ path: 'user', select: 'alias role institution interests' }).lean()).filter((p) => p.user);
+      const eligibleSet = new Set(profiles.map((p) => String(p.user._id)));
       const limit = Math.max(1, Math.min(100, Number.parseInt(req.query.limit, 10) || 50));
       const ranked = rankMentors(profiles.filter((p) => eligibleSet.has(String(p.user._id))), {
         topic, institution: req.user.institution, format: req.query.format === 'group' ? 'group' : 'individual'
@@ -393,6 +401,14 @@ export function createApp() {
     try {
       if (!isObjectId(req.params.id)) return res.status(400).json({ error: 'Invalid session ID' });
       const { rating } = z.object({ rating: z.number().int().min(1).max(5) }).strict().parse(req.body);
+      // Anti-collusion: a rating needs a real two-sided exchange (at least 2 messages from each participant).
+      const owned = await Session.findOne({ _id: req.params.id, student: req.user._id, format: 'individual', status: 'completed', ratedAt: null }).select('mentor').lean();
+      if (owned) {
+        const convo = await Conversation.findOne({ session: owned._id }).select('_id').lean();
+        const counts = convo ? await Message.aggregate([{ $match: { conversation: convo._id } }, { $group: { _id: '$sender', n: { $sum: 1 } } }]) : [];
+        const n = (id) => counts.find((c) => String(c._id) === String(id))?.n || 0;
+        if (n(req.user._id) < 2 || n(owned.mentor) < 2) return res.status(409).json({ error: 'Ratings unlock after you and your mentor have both exchanged messages.' });
+      }
       const session = await Session.findOneAndUpdate({ _id: req.params.id, student: req.user._id, format: 'individual', status: 'completed', ratedAt: null }, { $set: { rating, ratedAt: new Date() } }, { new: true });
       if (!session) {
         const existing = await Session.findOne({ _id: req.params.id, student: req.user._id }).select('status ratedAt format');
@@ -597,7 +613,9 @@ export function createApp() {
   });
   app.get('/api/v1/group-sessions', requireAuth, userLimiter, async (req, res, next) => {
     try {
-      const sessions = await Session.find({ format: 'group', status: { $in: ['accepted', 'active'] }, $or: [{ visibility: 'institution' }, { visibility: 'invite_only', invitedUsers: req.user._id }, { mentor: req.user._id }], scheduledAt: { $gte: new Date(Date.now() - 2 * 60 * 60_000) } }).sort({ scheduledAt: 1 }).limit(100).populate('mentor', 'alias institution').populate('participants', 'alias');
+      // Tenant filter in MongoDB (indexed on institution/role) so the 100-row cap applies to this campus only.
+      const tenantMentorIds = (await User.find({ institution: req.user.institution, role: { $in: ['mentor', 'admin'] }, isBanned: false }).select('_id').lean()).map((u) => u._id);
+      const sessions = await Session.find({ format: 'group', mentor: { $in: tenantMentorIds }, status: { $in: ['accepted', 'active'] }, $or: [{ visibility: 'institution' }, { visibility: 'invite_only', invitedUsers: req.user._id }, { mentor: req.user._id }], scheduledAt: { $gte: new Date(Date.now() - 2 * 60 * 60_000) } }).sort({ scheduledAt: 1 }).limit(100).populate('mentor', 'alias institution').populate('participants', 'alias');
       const approvedIds = new Set((await MentorApplication.distinct('applicant', { status: 'approved', applicant: { $in: sessions.map(session => session.mentor?._id).filter(Boolean) } })).map(String));
       const visible = sessions.filter(session => session.mentor?.institution === req.user.institution && ((req.user.role === 'mentor' && String(session.mentor?._id) === String(req.user._id)) || approvedIds.has(String(session.mentor?._id))));
       res.json({ sessions: visible.map(s => {
@@ -818,6 +836,7 @@ export function createApp() {
       if (req.user.role !== 'admin' && (target.institution !== req.user.institution || ['moderator', 'institution_admin', 'admin'].includes(target.role))) return res.status(403).json({ error: 'You cannot moderate this account.' });
       if (target.role === 'admin') return res.status(403).json({ error: 'Platform administrators cannot be banned through this endpoint.' });
       await User.updateOne({ _id: target._id }, { $set: { isBanned: input.banned } });
+      if (input.banned) kickSockets(String(target._id));
       if (input.banned) await Promise.all([
         MentorProfile.updateOne({ user: target._id }, { $set: { available: false } }),
         MatchRequest.updateMany({ requester: target._id, status: { $in: ['queued', 'offered'] } }, { $set: { status: 'cancelled', processedAt: new Date() }, $unset: { offeredMentor: 1, expiresAt: 1 } })
@@ -1170,7 +1189,7 @@ export function createApp() {
         ForumPost.updateMany({ author: uid }, { $set: { alias: 'Deleted user' } }), ForumReply.updateMany({ author: uid }, { $set: { alias: 'Deleted user' } })
       ]);
       await AuditLog.create({ actor: uid, action: 'account.deleted', targetType: 'User', targetId: String(uid) });
-      clearSessionCookie(res);
+      kickSockets(String(uid)); clearSessionCookie(res);
       res.json({ ok: true });
     } catch (err) { next(err); }
   });

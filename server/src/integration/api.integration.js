@@ -72,6 +72,9 @@ test('completed session can be rated once and updates the mentor average', { ski
   const sId = (await student.req('GET', '/api/v1/auth/me')).body.user.id; const mId = (await mentor.req('GET', '/api/v1/auth/me')).body.user.id;
   await models.MentorProfile.create({ user: mId, available: true });
   const session = await models.Session.create({ student: sId, mentor: mId, topic: 'DSA', status: 'completed' });
+  const convo = await models.Conversation.create({ session: session._id, members: [sId, mId] });
+  assert.equal((await student.req('POST', `/api/v1/sessions/${session._id}/rating`, { rating: 5 })).status, 409, 'no conversation yet');
+  for (const [i, sender] of [sId, mId, sId, mId].entries()) await models.Message.create({ conversation: convo._id, sender, senderAlias: 'x', body: `hello ${i}`, clientMessageId: `c${i}` });
   assert.equal((await student.req('POST', `/api/v1/sessions/${session._id}/rating`, { rating: 5 })).status, 201);
   assert.equal((await student.req('POST', `/api/v1/sessions/${session._id}/rating`, { rating: 1 })).status, 409);
   const profile = await models.MentorProfile.findOne({ user: mId });

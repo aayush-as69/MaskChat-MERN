@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { config } from './config.js';
 
 const { Schema, model } = mongoose;
 const normalizeSpace = (v) => (typeof v === 'string' ? v.trim().replace(/\s+/g, ' ') : v);
@@ -113,7 +114,7 @@ const notificationSchema = new Schema({
 notificationSchema.index({ user: 1, createdAt: -1 });
 notificationSchema.index({ user: 1, readAt: 1 });
 // Retention: notifications are transient.
-notificationSchema.index({ createdAt: 1 }, { expireAfterSeconds: 90 * 24 * 3600 });
+notificationSchema.index({ createdAt: 1 }, { expireAfterSeconds: config.NOTIFICATION_RETENTION_DAYS * 24 * 3600 });
 
 const auditSchema = new Schema({
   actor: { type: Schema.Types.ObjectId, ref: 'User' },
@@ -123,7 +124,7 @@ const auditSchema = new Schema({
   metadata: { type: Schema.Types.Mixed, default: {} }
 }, { timestamps: true, strict: 'throw' });
 auditSchema.index({ createdAt: -1 });
-auditSchema.index({ createdAt: 1 }, { expireAfterSeconds: 365 * 24 * 3600 });
+auditSchema.index({ createdAt: 1 }, { expireAfterSeconds: config.AUDIT_RETENTION_DAYS * 24 * 3600 });
 
 
 const mentorApplicationSchema = new Schema({
@@ -219,7 +220,7 @@ const aiUsageSchema = new Schema({
   outputChars: { type: Number, min: 0 }
 }, { timestamps: true, strict: 'throw' });
 aiUsageSchema.index({ user: 1, status: 1, createdAt: -1 });
-aiUsageSchema.index({ createdAt: 1 }, { expireAfterSeconds: 90 * 24 * 3600 });
+aiUsageSchema.index({ createdAt: 1 }, { expireAfterSeconds: config.NOTIFICATION_RETENTION_DAYS * 24 * 3600 });
 
 
 const matchRequestSchema = new Schema({

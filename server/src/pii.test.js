@@ -26,3 +26,9 @@ test('empty availability windows do not match every requested time', () => {
   const none = scoreMentor({ ...base, availabilityWindows: [] }, { institution: 'X', preferredTimes: ['saturday'] });
   assert.equal(withEmpty, none);
 });
+
+test('ordinary sentences are not flagged as contact details', async () => {
+  const { containsContactDetails } = await import('./pii.js');
+  for (const ok of ['I will arrive at school. Then we can talk.', 'Meet at the library at 5. Thanks', 'Exam is in 2025-2026 term']) assert.equal(containsContactDetails(ok), false, ok);
+  for (const bad of ['mail me at bob at gmail dot com', 'bob@gmail.com', 'bob [at] gmail [dot] com']) assert.equal(containsContactDetails(bad), true, bad);
+});

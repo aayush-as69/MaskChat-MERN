@@ -1,6 +1,6 @@
 import jwt from 'jsonwebtoken';
 import crypto from 'node:crypto';
-import bcrypt from 'bcryptjs';
+import bcrypt from 'bcrypt';
 import { User } from './models.js';
 import { config } from './config.js';
 
@@ -63,10 +63,11 @@ export function publicUser(user) {
 // Invalidate every token issued so far for the user behind this request (logout / password change).
 export async function revokeSessionFromRequest(req) {
   const token = req.cookies?.[COOKIE];
-  if (!token) return;
+  if (!token) return null;
   try {
     const payload = jwt.verify(token, config.COOKIE_SECRET, { issuer: 'maskchat' });
-    if (payload.demo) return; // demo accounts are shared; never revoke everyone's session
+    if (payload.demo) return null; // demo accounts are shared; never revoke everyone's session
     await User.updateOne({ _id: payload.sub, isDemo: false }, { $inc: { tokenVersion: 1 } });
-  } catch { /* expired or invalid tokens need no revocation */ }
+    return String(payload.sub);
+  } catch { return null; /* expired or invalid tokens need no revocation */ }
 }

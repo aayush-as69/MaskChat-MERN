@@ -12,6 +12,7 @@ import { logger, serializeError } from './logger.js';
 const app = createApp();
 const server = http.createServer(app);
 const io = attachSocketServer(server);
+app.get('setIo')(io);
 
 async function start() {
   await mongoose.connect(config.MONGODB_URI, { serverSelectionTimeoutMS: 8000 });
