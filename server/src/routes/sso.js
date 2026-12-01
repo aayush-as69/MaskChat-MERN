@@ -9,7 +9,9 @@ import { logger, serializeError } from '../logger.js';
 
 const FLOW_COOKIE = 'maskchat_sso';
 let discovered = null;
-const discover = () => (discovered ||= oidc.discovery(new URL(config.OIDC_ISSUER), config.OIDC_CLIENT_ID, config.OIDC_CLIENT_SECRET).catch((error) => { discovered = null; throw error; }));
+// Plain-HTTP identity providers are only accepted outside production (local mock IdP in tests).
+const insecureOk = config.NODE_ENV !== 'production' && String(config.OIDC_ISSUER).startsWith('http://');
+const discover = () => (discovered ||= oidc.discovery(new URL(config.OIDC_ISSUER), config.OIDC_CLIENT_ID, config.OIDC_CLIENT_SECRET, undefined, insecureOk ? { execute: [oidc.allowInsecureRequests] } : undefined).catch((error) => { discovered = null; throw error; }));
 
 // Verified institutional sign-in (OpenID Connect, authorization code + PKCE). Disabled unless OIDC_* is configured.
 export function registerSsoRoutes(app, ctx) {
