@@ -49,10 +49,10 @@ The integration added mentor applications, private ID upload/review routes, seni
 
 ## Highest-priority remaining work
 
-1. Integrate and test a trusted GCET institutional identity provider or authorized verification gateway.
-2. Run the complete test suite and frontend production build once dependencies can be installed.
-3. Configure a persistent private ID-storage volume or a private object-storage adapter; verify backup and access controls.
-4. Add a scheduled ID-retention job and account-level data deletion/retention controls.
-5. Complete forum moderation actions and the mentor rating submission workflow.
-6. Add external metric retention/alert delivery and finish any remaining scheduling/pilot-operation parity. Daily rotating aliases are intentionally out of scope.
-7. Run end-to-end security testing with multiple accounts and a dedicated test database.
+1. **Open:** integrate and test a real institutional identity provider (OIDC is implemented and covered by a mock-IdP test).
+2. **Done:** full test suite and production build run in CI on Node 20 and 22.
+3. **Partly done:** ID documents can be AES-256-GCM encrypted at rest on a private volume; an object-storage adapter and verified backups are still open.
+4. **Done:** scheduled ID-retention purge, account export and deletion, configurable retention for notifications, AI usage and audit logs.
+5. **Done:** moderator remove/lock/unlock/restore for forum posts (institution-scoped, audited) and the mentor rating workflow (one rating per session, needs a two-sided conversation).
+6. **Open:** external metric retention and alert delivery (a token-protected Prometheus endpoint exists; no hosted alerting). Daily rotating aliases remain intentionally out of scope.
+7. **Partly done:** multi-account integration tests (authorization, tenancy, sockets, reset flow) run in CI; a dedicated external penetration test has not been done.
