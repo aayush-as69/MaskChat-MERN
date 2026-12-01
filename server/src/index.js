@@ -5,7 +5,7 @@ import { createApp } from './app.js';
 import { attachSocketServer, attachRedisAdapter, closeRedisAdapter } from './socket.js';
 import { processMatchingQueueBatch } from './matching-queue.js';
 import { purgeExpiredIdDocuments } from './retention.js';
-import { promoteBootstrapAdmin } from './bootstrap.js';
+import { promoteBootstrapAdmin, backfillReportInstitutions } from './bootstrap.js';
 import { incrementMetric } from './observability.js';
 import { logger, serializeError } from './logger.js';
 import { enableRedisRateLimits, closeRedisRateLimits } from './ratelimit.js';
@@ -21,6 +21,7 @@ async function start() {
   else if (config.NODE_ENV === 'production') logger.warn('socket_single_instance_only', { hint: 'Set REDIS_URL before running more than one API instance.' });
   if (await enableRedisRateLimits()) logger.info('ratelimit_redis_enabled');
   await promoteBootstrapAdmin();
+  await backfillReportInstitutions().catch((error) => logger.error('report_backfill_failed', serializeError(error)));
   // The worker uses atomic claims, so extra instances are safe; set RUN_WORKER=false on API-only replicas to avoid wasted polling.
   if (config.RUN_WORKER) {
     let running = false;
