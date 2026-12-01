@@ -12,3 +12,7 @@ updates:
   - package-ecosystem: docker
     directory: /
     schedule: { interval: monthly }
+    ignore:
+      # Stay on Node LTS lines; odd-numbered releases are short-lived and native modules (bcrypt) lag behind.
+      - dependency-name: node
+        update-types: ['version-update:semver-major']
