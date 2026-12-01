@@ -164,7 +164,7 @@ The API needs a host with persistent WebSocket support. A non-root `Dockerfile` 
 
 ## ⚠️ Known limitations
 
-- OIDC sign-in is implemented but has not been exercised against a real college identity provider.
+- OIDC sign-in is tested end to end against an in-process mock identity provider in CI, but not yet against a real college identity provider.
 - Rate limits use Redis when `REDIS_URL` is set (shared across replicas), otherwise per-instance memory.
 - The AI assistant depends on an external provider and is not a safety system.
 - Backups, ID-storage retention and restore drills are the operator's responsibility.
