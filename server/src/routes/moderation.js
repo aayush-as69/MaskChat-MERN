@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { User, MentorProfile, Message, Report, AuditLog, MatchRequest } from '../models.js';
+import { User, MentorProfile, Message, Report, AuditLog, MatchRequest, ForumPost } from '../models.js';
 import { requireAuth, requireRole } from '../auth.js';
 import { isObjectId, escapeRegex } from '../helpers.js';
 
@@ -27,6 +27,20 @@ export function registerModerationRoutes(app, ctx) {
       const after = await Message.find({ conversation: target.conversation, $or: [{ createdAt: { $gt: target.createdAt } }, { createdAt: target.createdAt, _id: { $gt: target._id } }] }).sort({ createdAt: 1, _id: 1 }).limit(3).lean();
       await AuditLog.create({ actor: req.user._id, action: 'report.evidence_viewed', targetType: 'Report', targetId: String(report._id) });
       res.json({ messages: [...before.reverse(), target, ...after].map((m) => ({ id: String(m._id), senderAlias: m.senderAlias, body: m.body, createdAt: m.createdAt, reported: String(m._id) === String(target._id) })) });
+    } catch (err) { next(err); }
+  });
+  // Content actions on forum posts: remove, lock (no new replies), unlock, restore. Institution-scoped, always audited.
+  app.post('/api/v1/moderation/forum/posts/:id/action', requireAuth, userLimiter, requireRole('moderator', 'admin'), async (req, res, next) => {
+    try {
+      if (!isObjectId(req.params.id)) return res.status(400).json({ error: 'Invalid post ID' });
+      const input = z.object({ action: z.enum(['remove', 'lock', 'unlock', 'restore']), reason: z.string().trim().min(5).max(500) }).strict().parse(req.body);
+      const rules = { remove: { from: ['published', 'locked'], to: 'removed' }, lock: { from: ['published'], to: 'locked' }, unlock: { from: ['locked'], to: 'published' }, restore: { from: ['removed'], to: 'published' } };
+      const { from, to } = rules[input.action];
+      const filter = { _id: req.params.id, status: { $in: from }, ...(req.user.role === 'admin' ? {} : { institution: req.user.institution }) };
+      const post = await ForumPost.findOneAndUpdate(filter, { $set: { status: to } }, { new: true }).select('status institution');
+      if (!post) return res.status(404).json({ error: 'Post not found or the action does not apply to its current state.' });
+      await AuditLog.create({ actor: req.user._id, action: `forum_post.${input.action}`, targetType: 'ForumPost', targetId: String(post._id), metadata: { reason: input.reason } });
+      res.json({ ok: true, status: post.status });
     } catch (err) { next(err); }
   });
   app.patch('/api/v1/moderation/reports/:id', requireAuth, userLimiter, requireRole('moderator', 'admin'), async (req, res, next) => {

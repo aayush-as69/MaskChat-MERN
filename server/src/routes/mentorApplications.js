@@ -5,6 +5,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { User, MentorProfile, Notification, AuditLog, MentorApplication, MentorRecommendation } from '../models.js';
 import { config } from '../config.js';
+import { encryptDocument, decryptDocument } from '../idcrypto.js';
 import { requireAuth, requireRole, blockDemo } from '../auth.js';
 import { isObjectId, idStorageDir, qualifyingRecommendationCounts, qualifyingRecommendationCount, detectFileType, publicApplication, adminApplication } from '../helpers.js';
 
@@ -53,7 +54,7 @@ export function registerMentorApplicationsRoutes(app, ctx) {
       const dir = idStorageDir();
       await fs.mkdir(dir, { recursive: true, mode: 0o700 });
       await fs.chmod(dir, 0o700).catch(() => {});
-      await fs.writeFile(path.join(dir, storageName), req.body, { flag: 'wx', mode: 0o600 });
+      await fs.writeFile(path.join(dir, storageName), encryptDocument(req.body), { flag: 'wx', mode: 0o600 });
       const oldName = application.document?.storageName;
       application.document = { storageName, mimeType: actualType, size: req.body.length, uploadedAt: new Date() };
       application.identityStatus = 'pending';
@@ -88,7 +89,7 @@ export function registerMentorApplicationsRoutes(app, ctx) {
       const application = await MentorApplication.findOne(documentFilter).select('+document.storageName');
       if (!application?.document?.storageName) return res.status(404).json({ error: 'Verification document not found' });
       const fullPath = path.join(idStorageDir(), path.basename(application.document.storageName));
-      const buffer = await fs.readFile(fullPath);
+      const buffer = decryptDocument(await fs.readFile(fullPath));
       await AuditLog.create({ actor: req.user._id, action: 'mentor_application.document_viewed', targetType: 'MentorApplication', targetId: String(application._id), metadata: {} });
       res.set('Cache-Control', 'no-store, private');
       res.set({ 'Content-Disposition': 'attachment; filename="verification-document"', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox" });
