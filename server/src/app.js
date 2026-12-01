@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import cors from 'cors';
 import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
-import { rateLimit } from './ratelimit.js';
+import { rateLimit, ipKeyGenerator } from './ratelimit.js';
 
 import { User } from './models.js';
 import { config } from './config.js';
@@ -36,7 +36,7 @@ import { registerAiRoutes } from './routes/ai.js';
 
 export function createApp() {
   const app = express();
-  const userKey = (req) => (req.user ? `u:${req.user._id}` : req.ip);
+  const userKey = (req) => (req.user ? `u:${req.user._id}` : ipKeyGenerator(req.ip));
   // These run after requireAuth, so key by account: shared campus NAT IPs must not throttle everyone together.
   const aiLimiter = rateLimit({ name: 'ai', windowMs: 60_000, limit: 8, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });
   const forumWriteLimiter = rateLimit({ name: 'forum-write', windowMs: 60_000, limit: 20, standardHeaders: true, legacyHeaders: false, keyGenerator: userKey });

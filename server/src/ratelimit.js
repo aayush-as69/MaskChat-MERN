@@ -1,4 +1,5 @@
-import baseRateLimit, { MemoryStore } from 'express-rate-limit';
+import baseRateLimit, { MemoryStore, ipKeyGenerator } from 'express-rate-limit';
+export { ipKeyGenerator };
 import { config } from './config.js';
 import { logger, serializeError } from './logger.js';
 
