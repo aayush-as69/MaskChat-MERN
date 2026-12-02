@@ -14,7 +14,7 @@ async function nextEligibleCandidate(request, exclude = new Set()) {
   const eligible = profiles.filter(profile => profile.user && String(profile.user._id) !== String(request.requester) && !blocked.has(String(profile.user._id)) && !attempted.has(String(profile.user._id)));
   const approved = await MentorApplication.find({ applicant: { $in: eligible.map(profile => profile.user._id) }, status: 'approved' }).select('applicant');
   const approvedIds = new Set(approved.map(item => String(item.applicant)));
-  return rankMentors(eligible.filter(profile => approvedIds.has(String(profile.user._id))).map(profile => ({ ...profile.toObject(), user: profile.user })), { topic: request.topic, institution: request.institution, format: request.format, languages: request.preferences?.languages || [], preferredTimes: request.preferences?.preferredTimes || [] });
+  return rankMentors(eligible.filter(profile => approvedIds.has(String(profile.user._id))).map(profile => ({ ...profile.toObject(), user: profile.user })), { topic: request.topic, institution: request.institution, format: request.format, languages: request.preferences?.languages || [], preferredTimes: request.preferences?.preferredTimes, preferredSlots: request.preferences?.preferredSlots || [] });
 }
 
 // Batched eligibility: 4 queries for any number of candidates instead of 4 per candidate.
