@@ -21,3 +21,18 @@ test('matching boosts compatible language and preferred-time windows', () => {
   assert.ok(result[0].reasons.includes('Language preference matches'));
   assert.ok(result[0].reasons.includes('Preferred time matches'));
 });
+
+test('structured weekly slots add a bonus when they overlap and a penalty when both sides gave slots but none overlap', async () => {
+  const { scoreMentor, slotOverlapMinutes, rankMentors } = await import('./matching.js');
+  const mentor = (slots) => ({ available: true, sessionFormats: ['individual'], user: { institution: 'A' }, expertise: ['dsa'], availabilitySlots: slots });
+  const prefs = (slots) => ({ topic: 'dsa', institution: 'A', format: 'individual', preferredSlots: slots });
+  const mon = (start, end) => ({ day: 1, start, end });
+  assert.equal(slotOverlapMinutes([mon(600, 720)], [mon(660, 780)]), 60);
+  assert.equal(slotOverlapMinutes([mon(600, 720)], [{ day: 2, start: 600, end: 720 }]), 0);
+  assert.equal(slotOverlapMinutes([{ day: 1, start: 700, end: 600 }, null], [mon(0, 1440)]), 0);
+  const base = scoreMentor(mentor([]), prefs([]));
+  assert.ok(scoreMentor(mentor([mon(600, 720)]), prefs([mon(600, 720)])) > base);
+  assert.ok(scoreMentor(mentor([mon(600, 720)]), prefs([{ day: 3, start: 600, end: 720 }])) < base);
+  const ranked = rankMentors([mentor([mon(600, 720)])], prefs([mon(630, 700)]));
+  assert.ok(ranked[0].reasons.includes('Weekly availability overlaps'));
+});

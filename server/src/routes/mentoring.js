@@ -60,6 +60,7 @@ export function registerMentoringRoutes(app, ctx) {
         expertise: z.array(z.string().trim().min(1).max(50)).max(20).optional(),
         languages: z.array(z.string().trim().min(1).max(30)).max(10).optional(),
         availabilityWindows: z.array(z.string().trim().min(1).max(40)).max(8).optional(),
+        availabilitySlots: z.array(z.object({ day: z.number().int().min(0).max(6), start: z.number().int().min(0).max(1439), end: z.number().int().min(1).max(1440) }).strict().refine((v) => v.end > v.start, 'end must be after start')).max(14).optional(),
         available: z.boolean().optional(),
         sessionFormats: z.array(z.enum(['individual', 'group'])).min(1).max(2).optional()
       }).strict().parse(req.body);

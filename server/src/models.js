@@ -33,6 +33,8 @@ const mentorProfileSchema = new Schema({
   expertise: [{ type: String, trim: true, maxlength: 50 }],
   languages: [{ type: String, trim: true, maxlength: 30 }],
   availabilityWindows: [{ type: String, trim: true, maxlength: 40 }],
+  // Machine-readable weekly availability: day 0=Sunday..6, minutes from midnight (campus-local time).
+  availabilitySlots: [{ _id: false, day: { type: Number, min: 0, max: 6 }, start: { type: Number, min: 0, max: 1439 }, end: { type: Number, min: 1, max: 1440 } }],
   available: { type: Boolean, default: false, index: true },
   sessionFormats: { type: [String], enum: ['individual', 'group'], default: ['individual'] },
   ratingCount: { type: Number, default: 0 },
@@ -228,7 +230,7 @@ const matchRequestSchema = new Schema({
   institution: { type: String, required: true, index: true, maxlength: 120 },
   topic: { type: String, required: true, trim: true, maxlength: 100 },
   format: { type: String, enum: ['individual', 'group'], default: 'individual' },
-  preferences: { languages: [{ type: String, maxlength: 30 }], preferredTimes: [{ type: String, maxlength: 40 }], scheduledAt: { type: Date }, note: { type: String, default: '', maxlength: 500 } },
+  preferences: { languages: [{ type: String, maxlength: 30 }], preferredTimes: [{ type: String, maxlength: 40 }], preferredSlots: [{ _id: false, day: { type: Number, min: 0, max: 6 }, start: { type: Number, min: 0, max: 1439 }, end: { type: Number, min: 1, max: 1440 } }], scheduledAt: { type: Date }, note: { type: String, default: '', maxlength: 500 } },
   status: { type: String, enum: ['queued', 'processing', 'accepting', 'offered', 'matched', 'cancelled', 'expired', 'no_match'], default: 'queued', index: true },
   candidates: [{ mentor: { type: Schema.Types.ObjectId, ref: 'User' }, score: Number, reasons: [String] }],
   // Persistent exclusion set prevents declined/expired mentors from being re-ranked on later worker ticks.
