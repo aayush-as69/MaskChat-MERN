@@ -1,4 +1,4 @@
-// Real S3-compatible round trip (MinIO in CI). Skipped unless S3_TEST_ENDPOINT is set.
+// Real S3-compatible round trip (SeaweedFS in CI). Skipped unless S3_TEST_ENDPOINT is set.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { encryptDocument, decryptDocument } from '../idcrypto.js';
