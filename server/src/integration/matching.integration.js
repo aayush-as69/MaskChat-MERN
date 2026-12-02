@@ -33,13 +33,12 @@ class Client {
   }
 }
 let seq = 0;
-const register = async (label, institution) => { const c = new Client(); const r = await c.req('POST', '/api/v1/auth/register', { email: `${label}${++seq}${crypto.randomBytes(2).toString('hex')}@t.edu`, password: 'correct-horse-9', alias: `${label}${seq}`, institution }); assert.equal(r.status, 201, JSON.stringify(r.body)); c.id = r.body.user.id; return c; };
+const register = async (label, institution) => { const c = new Client(); c.email = `${label}${++seq}${crypto.randomBytes(2).toString('hex')}@t.edu`; const r = await c.req('POST', '/api/v1/auth/register', { email: c.email, password: 'correct-horse-9', alias: `${label}${seq}`, institution }); assert.equal(r.status, 201, JSON.stringify(r.body)); c.id = r.body.user.id; return c; };
 async function makeMentor(institution) {
   const m = await register('mentor', institution);
   await models.User.updateOne({ _id: m.id }, { role: 'mentor' });
   await m.req('POST', '/api/v1/auth/logout'); // role is read per request, but start from a clean cookie jar
-  const again = await models.User.findById(m.id).lean();
-  const fresh = new Client(); const login = await fresh.req('POST', '/api/v1/auth/login', { email: again.email, password: 'correct-horse-9' }); assert.equal(login.status, 200, JSON.stringify(login.body));
+  const fresh = new Client(); const login = await fresh.req('POST', '/api/v1/auth/login', { email: m.email, password: 'correct-horse-9' }); assert.equal(login.status, 200, JSON.stringify(login.body));
   fresh.id = m.id;
   await models.MentorProfile.create({ user: m.id, available: true, expertise: ['DSA'], sessionFormats: ['individual'] });
   await models.MentorApplication.create({ applicant: m.id, institution, pathway: 'senior', status: 'approved', skills: ['DSA'], evidence: 'x'.repeat(40) });
