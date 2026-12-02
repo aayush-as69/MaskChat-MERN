@@ -235,7 +235,9 @@ const matchRequestSchema = new Schema({
   candidates: [{ mentor: { type: Schema.Types.ObjectId, ref: 'User' }, score: Number, reasons: [String] }],
   // Persistent exclusion set prevents declined/expired mentors from being re-ranked on later worker ticks.
   attemptedMentors: [{ type: Schema.Types.ObjectId, ref: 'User' }],
+  // Up to OFFER_FANOUT mentors hold an offer at once; the first to accept wins. offeredMentor is the first offer (display) or the accepter.
   offeredMentor: { type: Schema.Types.ObjectId, ref: 'User' },
+  offeredMentors: [{ type: Schema.Types.ObjectId, ref: 'User' }],
   offeredAt: Date,
   expiresAt: Date,
   session: { type: Schema.Types.ObjectId, ref: 'Session' },
@@ -243,6 +245,7 @@ const matchRequestSchema = new Schema({
 }, { timestamps: true, strict: 'throw' });
 matchRequestSchema.index({ institution: 1, status: 1, createdAt: 1 });
 matchRequestSchema.index({ requester: 1, status: 1 });
+matchRequestSchema.index({ offeredMentors: 1, status: 1 });
 matchRequestSchema.index({ requester: 1 }, { unique: true, partialFilterExpression: { status: { $in: ['queued', 'offered', 'processing', 'accepting'] } } });
 
 const passwordResetSchema = new Schema({
