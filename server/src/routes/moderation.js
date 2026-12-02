@@ -77,7 +77,7 @@ export function registerModerationRoutes(app, ctx) {
       if (input.banned) kickSockets(String(target._id));
       if (input.banned) await Promise.all([
         MentorProfile.updateOne({ user: target._id }, { $set: { available: false } }),
-        MatchRequest.updateMany({ requester: target._id, status: { $in: ['queued', 'offered'] } }, { $set: { status: 'cancelled', processedAt: new Date() }, $unset: { offeredMentor: 1, expiresAt: 1 } })
+        MatchRequest.updateMany({ requester: target._id, status: { $in: ['queued', 'offered'] } }, { $set: { status: 'cancelled', processedAt: new Date() }, $unset: { offeredMentor: 1, offeredMentors: 1, expiresAt: 1 } })
       ]);
       await AuditLog.create({ actor: req.user._id, action: input.banned ? 'user.banned' : 'user.unbanned', targetType: 'User', targetId: String(target._id), metadata: { reason: input.reason } });
       res.json({ ok: true, banned: input.banned });

@@ -39,7 +39,7 @@ export function registerAccountRoutes(app, ctx) {
         MentorProfile.deleteOne({ user: uid }),
         MentorApplication.updateMany({ applicant: uid }, { $unset: { document: 1 }, $set: { evidence: '', skills: [] } }),
         Notification.deleteMany({ user: uid }), AIUsage.deleteMany({ user: uid }), PasswordReset.deleteMany({ user: uid }),
-        MatchRequest.updateMany({ requester: uid, status: { $in: ['queued', 'offered', 'processing', 'accepting'] } }, { $set: { status: 'cancelled', processedAt: now }, $unset: { offeredMentor: 1, expiresAt: 1 } }),
+        MatchRequest.updateMany({ requester: uid, status: { $in: ['queued', 'offered', 'processing', 'accepting'] } }, { $set: { status: 'cancelled', processedAt: now }, $unset: { offeredMentor: 1, offeredMentors: 1, expiresAt: 1 } }),
         Session.updateMany({ format: 'individual', status: { $in: ['requested', 'accepted', 'active'] }, $or: [{ student: uid }, { mentor: uid }] }, { $set: { status: 'cancelled', endedAt: now }, $unset: { activePairKey: 1 } }),
         Message.updateMany({ sender: uid }, { $set: { senderAlias: 'Deleted user' } }),
         ForumPost.updateMany({ author: uid }, { $set: { alias: 'Deleted user' } }), ForumReply.updateMany({ author: uid }, { $set: { alias: 'Deleted user' } })

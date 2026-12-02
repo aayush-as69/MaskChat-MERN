@@ -1,4 +1,4 @@
-import { User, Report } from './models.js';
+import { User, Report, MatchRequest } from './models.js';
 import { config } from './config.js';
 import { logger } from './logger.js';
 
@@ -23,4 +23,10 @@ export async function backfillReportInstitutions() {
   }
   if (updated) logger.info('report_institutions_backfilled', { updated });
   return updated;
+}
+
+// Offers made before parallel offers existed only set `offeredMentor`; mirror it into `offeredMentors` so those mentors can still accept.
+export async function backfillOfferedMentors() {
+  const result = await MatchRequest.updateMany({ status: 'offered', offeredMentor: { $exists: true }, offeredMentors: { $size: 0 } }, [{ $set: { offeredMentors: ['$offeredMentor'] } }]);
+  return result.modifiedCount;
 }

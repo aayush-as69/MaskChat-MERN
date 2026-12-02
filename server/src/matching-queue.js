@@ -2,7 +2,9 @@ import { MatchRequest, MentorProfile, MentorApplication, User, UserBlock, Notifi
 import { rankMentors } from './matching.js';
 import { incrementMetric } from './observability.js';
 
-const OFFER_TTL_MS = 15 * 60_000;
+export const OFFER_TTL_MS = 15 * 60_000;
+// Offer to the best few mentors at once so a single slow or absent mentor cannot stall the request; first accept wins.
+export const OFFER_FANOUT = 3;
 const RETRY_AFTER_MS = 30_000;
 
 async function nextEligibleCandidate(request, exclude = new Set()) {
@@ -33,6 +35,39 @@ export async function eligibleCandidateMap(request, candidateIds) {
   return new Map(users.filter((u) => hasProfile.has(String(u._id)) && isApproved.has(String(u._id)) && !blocked.has(String(u._id))).map((u) => [String(u._id), u]));
 }
 
+// Pick up to OFFER_FANOUT eligible mentors for a request that the caller has claimed (status 'processing'), save the offers and
+// notify each mentor. With noMatchStatus 'queued' an empty result keeps the request waiting for new mentors; 'no_match' ends it.
+export async function offerToMentors(claimed, now = new Date(), { noMatchStatus = 'queued' } = {}) {
+  const tried = new Set((claimed.attemptedMentors || []).map(String));
+  const chosen = []; let rest = [];
+  const stored = (claimed.candidates || []).filter((c) => c.mentor && !tried.has(String(c.mentor)));
+  const eligibleMap = await eligibleCandidateMap(claimed, stored.map((c) => c.mentor));
+  for (const c of stored) {
+    const user = eligibleMap.get(String(c.mentor));
+    if (!user) continue; // no longer eligible: drop it
+    if (chosen.length < OFFER_FANOUT) chosen.push({ mentor: c.mentor, score: c.score, reasons: c.reasons, user }); else rest.push(c);
+  }
+  if (chosen.length < OFFER_FANOUT) {
+    const exclude = new Set([...tried, ...chosen.map((c) => String(c.mentor))]);
+    const ranked = await nextEligibleCandidate(claimed, exclude);
+    const take = OFFER_FANOUT - chosen.length;
+    for (const item of ranked.slice(0, take)) chosen.push({ mentor: item.mentor.user._id, score: item.score, reasons: item.reasons, user: item.mentor.user });
+    rest = ranked.slice(take).map((item) => ({ mentor: item.mentor.user._id, score: item.score, reasons: item.reasons }));
+  }
+  if (!chosen.length) {
+    claimed.status = noMatchStatus; claimed.offeredMentor = undefined; claimed.offeredMentors = []; claimed.expiresAt = undefined; claimed.processedAt = now; claimed.candidates = [];
+    await claimed.save();
+    return { status: noMatchStatus, offered: [] };
+  }
+  claimed.candidates = rest;
+  claimed.offeredMentors = chosen.map((c) => c.mentor); claimed.offeredMentor = chosen[0].mentor;
+  claimed.offeredAt = now; claimed.expiresAt = new Date(now.getTime() + OFFER_TTL_MS); claimed.status = 'offered'; claimed.processedAt = now;
+  claimed.attemptedMentors = [...new Set([...(claimed.attemptedMentors || []).map(String), ...chosen.map((c) => String(c.mentor))])];
+  await claimed.save();
+  await Promise.all(chosen.map((c) => Notification.create({ user: c.user._id, kind: 'match_offer', message: `A student is looking for help with ${claimed.topic}. Review the matching request in your queue.` }).catch(() => incrementMetric('notification_write_errors'))));
+  return { status: 'offered', offered: chosen };
+}
+
 export async function processMatchingQueueBatch({ limit = 25, now = new Date() } = {}) {
   let processed = 0;
   const staleBefore = new Date(now.getTime() - 2 * 60_000);
@@ -40,7 +75,7 @@ export async function processMatchingQueueBatch({ limit = 25, now = new Date() }
   // Recover queue claims left behind by a process crash.
   const staleProcessing = await MatchRequest.find({ status: 'processing', updatedAt: { $lte: staleBefore } }).limit(limit);
   for (const request of staleProcessing) {
-    await MatchRequest.updateOne({ _id: request._id, status: 'processing', updatedAt: { $lte: staleBefore } }, { $set: { status: 'queued', processedAt: now }, $unset: { offeredMentor: 1, expiresAt: 1 } });
+    await MatchRequest.updateOne({ _id: request._id, status: 'processing', updatedAt: { $lte: staleBefore } }, { $set: { status: 'queued', processedAt: now }, $unset: { offeredMentor: 1, offeredMentors: 1, expiresAt: 1 } });
   }
 
   // Reconcile a mentor acceptance that crashed between creating the session and completing the queue request.
@@ -51,16 +86,16 @@ export async function processMatchingQueueBatch({ limit = 25, now = new Date() }
       await Conversation.findOneAndUpdate({ session: session._id }, { $setOnInsert: { session: session._id, members: [session.student, session.mentor] } }, { upsert: true, new: true });
       await MatchRequest.updateOne({ _id: request._id, status: 'accepting' }, { $set: { status: 'matched', session: session._id, processedAt: now } });
     } else {
-      await MatchRequest.updateOne({ _id: request._id, status: 'accepting' }, { $set: { status: 'queued', processedAt: now }, $unset: { offeredMentor: 1, expiresAt: 1 }, $pull: { candidates: { mentor: request.offeredMentor } } });
+      await MatchRequest.updateOne({ _id: request._id, status: 'accepting' }, { $set: { status: 'queued', processedAt: now }, $unset: { offeredMentor: 1, offeredMentors: 1, expiresAt: 1 }, $pull: { candidates: { mentor: request.offeredMentor } } });
     }
   }
 
   const expired = await MatchRequest.find({ status: 'offered', expiresAt: { $lte: now } }).limit(limit);
   for (const request of expired) {
-    const oldMentor = String(request.offeredMentor || '');
-    request.candidates = (request.candidates || []).filter(candidate => String(candidate.mentor) !== oldMentor);
-    if (oldMentor) request.attemptedMentors = [...new Set([...(request.attemptedMentors || []).map(String), oldMentor])];
-    request.status = 'queued'; request.offeredMentor = undefined; request.expiresAt = undefined; request.processedAt = now;
+    // Every mentor in the offer set has already been recorded in attemptedMentors when the offers were made.
+    const attempted = new Set((request.attemptedMentors || []).map(String));
+    request.candidates = (request.candidates || []).filter((candidate) => !attempted.has(String(candidate.mentor)));
+    request.status = 'queued'; request.offeredMentor = undefined; request.offeredMentors = []; request.expiresAt = undefined; request.processedAt = now;
     await request.save(); processed++;
   }
 
@@ -76,52 +111,14 @@ export async function processMatchingQueueBatch({ limit = 25, now = new Date() }
         continue;
       }
       if (claimed.format === 'group' && (!claimed.preferences?.scheduledAt || new Date(claimed.preferences.scheduledAt).getTime() < now.getTime() + 5 * 60_000)) {
-        claimed.status = 'no_match'; claimed.offeredMentor = undefined; claimed.expiresAt = undefined; claimed.processedAt = now; claimed.candidates = [];
+        claimed.status = 'no_match'; claimed.offeredMentor = undefined; claimed.offeredMentors = []; claimed.expiresAt = undefined; claimed.processedAt = now; claimed.candidates = [];
         await claimed.save();
         await Notification.create({ user: claimed.requester, kind: 'match_update', message: 'The preferred group-session time is too close or has passed. Please submit a new request with a future time.' }).catch(() => incrementMetric('notification_write_errors'));
         continue;
       }
 
-      const tried = new Set([...(claimed.attemptedMentors || []).map(String)]);
-      let candidate = null;
-      let candidateUser = null;
-      const remaining = [...(claimed.candidates || [])];
-      const untried = remaining.filter((possible) => possible.mentor && !tried.has(String(possible.mentor)));
-      const eligibleMap = await eligibleCandidateMap(claimed, untried.map((possible) => possible.mentor));
-      while (remaining.length && !candidate) {
-        const possible = remaining.shift();
-        const id = String(possible.mentor || '');
-        if (!id || tried.has(id)) continue;
-        tried.add(id);
-        const eligible = eligibleMap.get(id);
-        if (eligible) { candidate = possible; candidateUser = eligible; }
-      }
-
-      if (!candidate) {
-        const ranked = await nextEligibleCandidate(claimed, tried);
-        if (ranked.length) {
-          const best = ranked[0];
-          candidate = { mentor: best.mentor.user._id, score: best.score, reasons: best.reasons };
-          candidateUser = best.mentor.user;
-          // Keep remaining ranked candidates in order, but never re-offer the current candidate.
-          claimed.candidates = ranked.slice(1).map(item => ({ mentor: item.mentor.user._id, score: item.score, reasons: item.reasons }));
-        }
-      } else {
-        claimed.candidates = remaining;
-      }
-
-      if (!candidate || !candidateUser) {
-        // Keep the request queued so newly available mentors can be picked up on a later worker tick.
-        claimed.status = 'queued'; claimed.offeredMentor = undefined; claimed.expiresAt = undefined; claimed.processedAt = now; claimed.candidates = [];
-        await claimed.save();
-        continue;
-      }
-
-      claimed.offeredMentor = candidate.mentor; claimed.offeredAt = now; claimed.expiresAt = new Date(now.getTime() + OFFER_TTL_MS); claimed.status = 'offered'; claimed.processedAt = now;
-      claimed.attemptedMentors = [...new Set([...(claimed.attemptedMentors || []).map(String), String(candidate.mentor)])];
-      await claimed.save();
-      await Notification.create({ user: candidateUser._id, kind: 'match_offer', message: `A student is looking for help with ${claimed.topic}. Review the matching request in your queue.` }).catch(() => incrementMetric('notification_write_errors'));
-      processed++;
+      const result = await offerToMentors(claimed, now);
+      if (result.status === 'offered') processed++;
     } catch (error) {
       // Re-queue with a cooldown; the next worker tick will retry without tight-looping.
       await MatchRequest.updateOne({ _id: claimed._id, status: 'processing' }, { $set: { status: 'queued', processedAt: now } });
