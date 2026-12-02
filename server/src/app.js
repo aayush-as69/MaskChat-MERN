@@ -73,7 +73,7 @@ export function createApp() {
     }
     next();
   });
-  const credentialLimiter = rateLimit({ name: 'credential', windowMs: 15 * 60_000, limit: 30, standardHeaders: true, legacyHeaders: false });
+  const credentialLimiter = rateLimit({ name: 'credential', windowMs: 15 * 60_000, limit: config.AUTH_RATE_LIMIT_MAX, standardHeaders: true, legacyHeaders: false });
   for (const route of ['login', 'register', 'forgot-password', 'reset-password', 'change-password']) app.use(`/api/v1/auth/${route}`, credentialLimiter);
   app.get('/api/v1/health', (_req, res) => res.set('Cache-Control', 'no-store').json({ status: 'ok', service: 'maskchat-api', uptimeSeconds: Math.round(process.uptime()) }));
   app.get('/api/v1/ready', (_req, res) => { const ready = User.db.readyState === 1; res.set('Cache-Control', 'no-store').status(ready ? 200 : 503).json({ status: ready ? 'ready' : 'not_ready', database: ready ? 'connected' : 'disconnected' }); });
