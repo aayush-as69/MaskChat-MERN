@@ -18,7 +18,7 @@ Addresses the MaskChat-MERN full audit. Changes are uncommitted in the working t
 
 ## Not done (needs product decisions or larger work)
 - **Done:** structured weekly availability slots (mentor profile and match request) feed match scoring; free-text windows still work.
-- **Open:** top-3 parallel match offers (offers are still one mentor at a time).
+- **Done:** top-3 parallel match offers (first accept wins, atomic), with queue integration tests for fan-out, blocks, simultaneous accepts, declines and expiry.
 - **Done since:** `app.js` and `main.jsx` are split into modules with lazy-loaded pages; `window.prompt/confirm` are replaced by accessible dialogs; ID documents can be encrypted at rest (`ID_ENCRYPTION_KEY`); OIDC sign-in exists and is tested against a mock identity provider; old reports are backfilled with their institution at startup; integration tests run in CI against real MongoDB and Redis.
 - **Open:** S3-style private object storage for ID documents (local private volume only today); operators still own backups and restore drills.
 - **Open:** OIDC has not been run against a real college identity provider.

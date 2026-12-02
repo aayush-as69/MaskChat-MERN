@@ -1,4 +1,3 @@
-import path from 'node:path';
 import { Notification, MentorRecommendation } from './models.js';
 import { config } from './config.js';
 import { incrementMetric } from './observability.js';
@@ -14,7 +13,6 @@ export const defaultForumCategories = [
   ['General Academic Discussion', 'general-academics', 'Questions and discussions across academic life.']
 ];
 export const isObjectId = (value) => typeof value === 'string' && /^[a-f\d]{24}$/i.test(value);
-export const idStorageDir = () => path.resolve(process.env.PRIVATE_UPLOAD_DIR || config.PRIVATE_UPLOAD_DIR);
 // One aggregation for any number of applications (replaces 3-4 queries per recommendation).
 export async function qualifyingRecommendationCounts(applications) {
   const counts = new Map();
