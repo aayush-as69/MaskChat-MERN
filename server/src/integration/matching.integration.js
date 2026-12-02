@@ -5,7 +5,7 @@ import http from 'node:http';
 import crypto from 'node:crypto';
 
 const uri = process.env.MONGO_TEST_URI; const skip = uri ? false : 'MONGO_TEST_URI not set';
-process.env.NODE_ENV = 'test'; process.env.CLIENT_ORIGIN = 'http://localhost:5173';
+process.env.NODE_ENV = 'test'; process.env.AUTH_RATE_LIMIT_MAX = '1000'; process.env.CLIENT_ORIGIN = 'http://localhost:5173';
 if (uri) process.env.MONGODB_URI = uri;
 let server; let base; let mongoose; let models; let queue;
 before(async () => {
@@ -37,12 +37,9 @@ const register = async (label, institution) => { const c = new Client(); c.email
 async function makeMentor(institution) {
   const m = await register('mentor', institution);
   await models.User.updateOne({ _id: m.id }, { role: 'mentor' });
-  await m.req('POST', '/api/v1/auth/logout'); // role is read per request, but start from a clean cookie jar
-  const fresh = new Client(); const login = await fresh.req('POST', '/api/v1/auth/login', { email: m.email, password: 'correct-horse-9' }); assert.equal(login.status, 200, JSON.stringify(login.body));
-  fresh.id = m.id;
   await models.MentorProfile.create({ user: m.id, available: true, expertise: ['DSA'], sessionFormats: ['individual'] });
   await models.MentorApplication.create({ applicant: m.id, institution, pathway: 'senior', status: 'approved', skills: ['DSA'], evidence: 'x'.repeat(40) });
-  return fresh;
+  return m;
 }
 const inbox = async (mentor) => (await mentor.req('GET', '/api/v1/matching/queue/inbox')).body.requests;
 async function scenario(mentorCount) {
