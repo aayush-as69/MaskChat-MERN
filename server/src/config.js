@@ -30,6 +30,13 @@ const schema = z.object({
   SSO_INSTITUTION_MAP: z.string().default('{}'),
   ID_ENCRYPTION_KEY: z.string().min(24).optional(),
   AUTH_RATE_LIMIT_MAX: z.coerce.number().int().min(5).max(100000).default(30),
+  ID_STORAGE: z.enum(['fs', 's3']).default('fs'),
+  S3_BUCKET: z.string().optional(),
+  S3_REGION: z.string().default('us-east-1'),
+  S3_ENDPOINT: z.string().url().optional(),
+  S3_PREFIX: z.string().default('id-documents/'),
+  // Bucket-side encryption requested on every upload. Use 'none' for S3-compatible stores without KMS (the app-level ID_ENCRYPTION_KEY still applies).
+  S3_SSE: z.enum(['AES256', 'aws:kms', 'none']).default('AES256'),
   METRICS_TOKEN: z.string().min(16).optional(),
   MAIL_FROM: z.string().default('MaskChat <no-reply@maskchat.local>'),
   NOTIFICATION_RETENTION_DAYS: z.coerce.number().int().min(7).max(3650).default(90),
@@ -63,6 +70,12 @@ export const config = {
   ADMIN_EMAIL: parsed.data.ADMIN_EMAIL?.toLowerCase(),
   ID_ENCRYPTION_KEY: parsed.data.ID_ENCRYPTION_KEY,
   AUTH_RATE_LIMIT_MAX: parsed.data.AUTH_RATE_LIMIT_MAX,
+  ID_STORAGE: parsed.data.ID_STORAGE,
+  S3_BUCKET: parsed.data.S3_BUCKET,
+  S3_REGION: parsed.data.S3_REGION,
+  S3_ENDPOINT: parsed.data.S3_ENDPOINT,
+  S3_PREFIX: parsed.data.S3_PREFIX,
+  S3_SSE: parsed.data.S3_SSE,
   SSO_ENABLED: Boolean(parsed.data.OIDC_ISSUER && parsed.data.OIDC_CLIENT_ID && parsed.data.OIDC_CLIENT_SECRET && parsed.data.OIDC_REDIRECT_URI),
   SSO_INSTITUTION_MAP: (() => { try { const v = JSON.parse(parsed.data.SSO_INSTITUTION_MAP); return v && typeof v === 'object' ? v : {}; } catch { return {}; } })(),
   RUN_WORKER: parsed.data.RUN_WORKER === 'true',
@@ -78,5 +91,6 @@ if (config.NODE_ENV === 'production') {
   if (!config.REQUIRE_INSTITUTION_DOMAIN) throw new Error('REQUIRE_INSTITUTION_DOMAIN=true is required in production');
   if (new URL(config.CLIENT_ORIGIN).protocol !== 'https:') throw new Error('CLIENT_ORIGIN must use HTTPS in production');
   if (/localhost|127\.0\.0\.1/i.test(config.MONGODB_URI)) throw new Error('MONGODB_URI must point to a non-local production database');
-  if (!process.env.PRIVATE_UPLOAD_DIR?.trim()) throw new Error('Set PRIVATE_UPLOAD_DIR explicitly to a private persistent storage location in production');
+  if (parsed.data.ID_STORAGE === 's3' && !parsed.data.S3_BUCKET) throw new Error('Set S3_BUCKET when ID_STORAGE=s3');
+  if (parsed.data.ID_STORAGE === 'fs' && !process.env.PRIVATE_UPLOAD_DIR?.trim()) throw new Error('Set PRIVATE_UPLOAD_DIR explicitly to a private persistent storage location in production');
 }

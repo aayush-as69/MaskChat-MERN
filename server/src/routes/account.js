@@ -1,10 +1,10 @@
 import crypto from 'node:crypto';
-import fs from 'node:fs/promises';
-import path from 'node:path';
+
+
 import { z } from 'zod';
 import { User, MentorProfile, Session, Message, Notification, AuditLog, MentorApplication, ForumPost, ForumReply, AIUsage, MatchRequest, PasswordReset } from '../models.js';
 import { requireAuth, blockDemo, hashPassword, checkPassword, clearSessionCookie } from '../auth.js';
-import { idStorageDir } from '../helpers.js';
+import { getIdStore } from '../idstore.js';
 
 export function registerAccountRoutes(app, ctx) {
   const { userLimiter, kickSockets } = ctx;
@@ -33,7 +33,8 @@ export function registerAccountRoutes(app, ctx) {
       if (!await checkPassword(password, user.passwordHash)) return res.status(401).json({ error: 'Password is incorrect.' });
       const uid = user._id; const now = new Date();
       const documents = await MentorApplication.find({ applicant: uid, 'document.storageName': { $exists: true } }).select('+document.storageName');
-      await Promise.all(documents.map((d) => fs.unlink(path.join(idStorageDir(), path.basename(d.document.storageName))).catch(() => {})));
+      const idStore = await getIdStore();
+      await Promise.all(documents.map((d) => idStore.delete(d.document.storageName)));
       await Promise.all([
         User.updateOne({ _id: uid }, { $set: { alias: 'Deleted user', email: `deleted-${uid}@deleted.invalid`, passwordHash: await hashPassword(crypto.randomBytes(24).toString('hex')), interests: [], isBanned: true, deletedAt: now, institutionVerifiedAt: null }, $unset: { studentCode: 1 }, $inc: { tokenVersion: 1 } }),
         MentorProfile.deleteOne({ user: uid }),

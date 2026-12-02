@@ -1,13 +1,14 @@
 import express from 'express';
 import crypto from 'node:crypto';
-import fs from 'node:fs/promises';
-import path from 'node:path';
+
+
 import { z } from 'zod';
 import { User, MentorProfile, Notification, AuditLog, MentorApplication, MentorRecommendation } from '../models.js';
 import { config } from '../config.js';
 import { encryptDocument, decryptDocument } from '../idcrypto.js';
+import { getIdStore } from '../idstore.js';
 import { requireAuth, requireRole, blockDemo } from '../auth.js';
-import { isObjectId, idStorageDir, qualifyingRecommendationCounts, qualifyingRecommendationCount, detectFileType, publicApplication, adminApplication } from '../helpers.js';
+import { isObjectId, qualifyingRecommendationCounts, qualifyingRecommendationCount, detectFileType, publicApplication, adminApplication } from '../helpers.js';
 
 export function registerMentorApplicationsRoutes(app, ctx) {
   const { userLimiter, idUploadLimiter } = ctx;
@@ -51,16 +52,14 @@ export function registerMentorApplicationsRoutes(app, ctx) {
       const actualType = detectFileType(req.body);
       if (!actualType || !['image/jpeg', 'image/png', 'application/pdf'].includes(actualType)) return res.status(400).json({ error: 'Unsupported or invalid document. Use a genuine JPEG, PNG, or PDF file.' });
       const storageName = `${crypto.randomUUID()}.${actualType === 'image/jpeg' ? 'jpg' : actualType === 'image/png' ? 'png' : 'pdf'}`;
-      const dir = idStorageDir();
-      await fs.mkdir(dir, { recursive: true, mode: 0o700 });
-      await fs.chmod(dir, 0o700).catch(() => {});
-      await fs.writeFile(path.join(dir, storageName), encryptDocument(req.body), { flag: 'wx', mode: 0o600 });
+      const store = await getIdStore();
+      await store.put(storageName, encryptDocument(req.body));
       const oldName = application.document?.storageName;
       application.document = { storageName, mimeType: actualType, size: req.body.length, uploadedAt: new Date() };
       application.identityStatus = 'pending';
       application.status = 'identity_pending';
       await application.save();
-      if (oldName) await fs.unlink(path.join(dir, path.basename(oldName))).catch(() => {});
+      if (oldName) await store.delete(oldName);
       await AuditLog.create({ actor: req.user._id, action: 'mentor_application.id_uploaded', targetType: 'MentorApplication', targetId: String(application._id), metadata: { mimeType: actualType, size: req.body.length } });
       res.status(201).json({ application: publicApplication(application), message: 'Document received. An authorized reviewer must verify it before mentor privileges can be granted.' });
     } catch (err) {
@@ -88,8 +87,7 @@ export function registerMentorApplicationsRoutes(app, ctx) {
       if (req.user.role === 'institution_admin') documentFilter.institution = req.user.institution;
       const application = await MentorApplication.findOne(documentFilter).select('+document.storageName');
       if (!application?.document?.storageName) return res.status(404).json({ error: 'Verification document not found' });
-      const fullPath = path.join(idStorageDir(), path.basename(application.document.storageName));
-      const buffer = decryptDocument(await fs.readFile(fullPath));
+      const buffer = decryptDocument(await (await getIdStore()).get(application.document.storageName));
       await AuditLog.create({ actor: req.user._id, action: 'mentor_application.document_viewed', targetType: 'MentorApplication', targetId: String(application._id), metadata: {} });
       res.set('Cache-Control', 'no-store, private');
       res.set({ 'Content-Disposition': 'attachment; filename="verification-document"', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox" });
@@ -143,7 +141,7 @@ export function registerMentorApplicationsRoutes(app, ctx) {
       else if (input.decision === 'revoke') { application.status = 'revoked'; application.revokedAt = new Date(); await MentorProfile.updateOne({ user: application.applicant }, { $set: { available: false } }); await User.updateOne({ _id: application.applicant }, { $set: { role: 'student' } }); }
       application.reviewer = req.user._id; application.reviewerNotes = input.notes; application.reviewedAt = new Date();
       await application.save();
-      if (rejectedDocumentStorageName) await fs.unlink(path.join(idStorageDir(), path.basename(rejectedDocumentStorageName))).catch(() => {});
+      if (rejectedDocumentStorageName) await (await getIdStore()).delete(rejectedDocumentStorageName);
       await AuditLog.create({ actor: req.user._id, action: `mentor_application.${input.decision}`, targetType: 'MentorApplication', targetId: String(application._id), metadata: { pathway: application.pathway } });
       await Notification.create({ user: application.applicant, kind: 'mentor_application_update', message: `Your mentor application status is now ${application.status.replaceAll('_', ' ')}.` });
       res.json({ application: adminApplication(application) });
