@@ -27,7 +27,7 @@ Students get matched with approved senior mentors, and nobody has to reveal who 
 | 🔐 | **Authentication** | HttpOnly session cookies, password hashing, CSRF + origin protection, password reset, optional OIDC institutional sign-in |
 | 🎭 | **Identity privacy** | Stable anonymous aliases; contact details are blocked in chat, notes, forum and reports |
 | ✅ | **Mentor verification** | ID upload, institution-scoped review, approval, suspension and revocation |
-| 🤝 | **Matching** | Institution, topic, language and availability ranking with a persisted queue and one-at-a-time offers |
+| 🤝 | **Matching** | Institution, topic, language and weekly-slot ranking; a persisted queue offers each request to the top three mentors at once, first accept wins |
 | 🎓 | **Mentoring** | 1:1 sessions, group sessions, invitations, capacity limits, ratings that need a real two-sided conversation |
 | 💬 | **Realtime chat** | Authenticated Socket.IO rooms, membership re-checks on every send, live sockets dropped on logout, ban or password change |
 | 🛡️ | **Safety** | Report and block from the chat, moderator evidence view, audited bans, institution-scoped moderation |
@@ -112,6 +112,7 @@ npm run seed
 | `SMTP_URL`, `MAIL_FROM` | Password-reset email |
 | `METRICS_TOKEN` | Bearer token for `/api/v1/metrics` |
 | `NOTIFICATION_RETENTION_DAYS`, `AUDIT_RETENTION_DAYS` | Data retention windows |
+| `ID_STORAGE`, `S3_*`, `ID_ENCRYPTION_KEY` | Where ID documents live (private volume or S3-compatible bucket) and app-level encryption |
 
 The full list with defaults lives in `server/.env.example`.
 

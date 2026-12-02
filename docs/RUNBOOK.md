@@ -28,7 +28,7 @@
 Changing a TTL setting requires re-syncing indexes (`collMod` or drop and recreate the TTL index).
 
 ## Backups and restore
-MongoDB backups (Atlas snapshots or `mongodump`) must be configured by the operator; this repository does not do it. Test a restore before pilot launch. Private ID uploads live in `PRIVATE_UPLOAD_DIR` and need their own backup or object storage.
+MongoDB backups (Atlas snapshots or `mongodump`) must be configured by the operator; this repository does not do it. Test a restore before pilot launch. Private ID uploads live in `PRIVATE_UPLOAD_DIR` (default) or in an S3-compatible bucket when `ID_STORAGE=s3` (`S3_BUCKET`, `S3_REGION`, optional `S3_ENDPOINT`, `S3_SSE`). Enable bucket versioning/backups there, and set `ID_ENCRYPTION_KEY` so documents are also encrypted by the app before upload; back the key up separately.
 
 ## Institutional sign-in (OIDC)
 Set `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_REDIRECT_URI` (`https://api.example/api/v1/auth/sso/callback`) and `SSO_INSTITUTION_MAP` (`{"college.edu":"Example University"}`). Only verified emails on mapped domains are accepted. The flow is covered by a mock-IdP integration test in CI but has not been run against a real identity provider; test with your IdP's staging tenant before enabling in production.
