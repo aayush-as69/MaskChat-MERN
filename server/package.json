@@ -21,7 +21,7 @@
     "express-rate-limit": "^8.7.5",
     "helmet": "^8.0.0",
     "jsonwebtoken": "^9.0.2",
-    "mongoose": "^8.9.5",
+    "mongoose": "^9.13.2",
     "nodemailer": "^10.6.3",
     "openid-client": "^6.9.1",
     "socket.io": "^4.8.1",
