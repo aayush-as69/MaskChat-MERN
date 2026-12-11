@@ -7,7 +7,7 @@
 Students get matched with approved senior mentors, and nobody has to reveal who they are.
 
 [![CI](https://github.com/aayush-as69/MaskChat-MERN/actions/workflows/ci.yml/badge.svg)](https://github.com/aayush-as69/MaskChat-MERN/actions/workflows/ci.yml)
-![Node](https://img.shields.io/badge/node-20%20%7C%2022-339933?logo=node.js&logoColor=white)
+![Node](https://img.shields.io/badge/node-22-339933?logo=node.js&logoColor=white)
 ![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)
 ![Vite](https://img.shields.io/badge/Vite-5%2B-646CFF?logo=vite&logoColor=white)
 ![Express](https://img.shields.io/badge/Express-4-000000?logo=express&logoColor=white)
@@ -67,7 +67,7 @@ docs/              security, deployment, runbook, testing and audit notes
 
 ## 🚀 Quick start
 
-**Requirements:** Node.js 20+, npm 10+, and MongoDB (local or Atlas).
+**Requirements:** Node.js 22+, npm 10+, and MongoDB (local or Atlas).
 
 ```bash
 git clone https://github.com/aayush-as69/MaskChat-MERN.git
@@ -131,7 +131,7 @@ Read [docs/SECURITY_PRIVACY.md](docs/SECURITY_PRIVACY.md) before deploying.
 
 ## 🧪 Testing and CI
 
-GitHub Actions runs on Node 20 and 22 with MongoDB and Redis service containers:
+GitHub Actions runs on Node 22 with MongoDB and Redis service containers:
 
 lint → unit tests → integration tests (auth, tenancy, realtime, password reset, cross-instance Redis relay) → client build → Docker image build and smoke test.
 

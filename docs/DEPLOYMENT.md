@@ -2,7 +2,7 @@
 
 ## Local development
 
-Use Node.js 20+ and MongoDB. From the repository root:
+Use Node.js 22+ and MongoDB. From the repository root:
 
 ```bash
 npm install
