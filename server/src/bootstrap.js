@@ -27,6 +27,6 @@ export async function backfillReportInstitutions() {
 
 // Offers made before parallel offers existed only set `offeredMentor`; mirror it into `offeredMentors` so those mentors can still accept.
 export async function backfillOfferedMentors() {
-  const result = await MatchRequest.updateMany({ status: 'offered', offeredMentor: { $exists: true }, offeredMentors: { $size: 0 } }, [{ $set: { offeredMentors: ['$offeredMentor'] } }]);
+  const result = await MatchRequest.updateMany({ status: 'offered', offeredMentor: { $exists: true }, offeredMentors: { $size: 0 } }, [{ $set: { offeredMentors: ['$offeredMentor'] } }], { updatePipeline: true });
   return result.modifiedCount;
 }

@@ -169,7 +169,7 @@ export function registerMentoringRoutes(app, ctx) {
         if (!existing) return res.status(404).json({ error: 'Session not found' });
         return res.status(409).json({ error: existing.ratedAt ? 'You already rated this session.' : 'Only completed one-to-one sessions can be rated.' });
       }
-      await MentorProfile.updateOne({ user: session.mentor }, [{ $set: { ratingAverage: { $round: [{ $divide: [{ $add: [{ $multiply: [{ $ifNull: ['$ratingAverage', 0] }, { $ifNull: ['$ratingCount', 0] }] }, rating] }, { $add: [{ $ifNull: ['$ratingCount', 0] }, 1] }] }, 2] }, ratingCount: { $add: [{ $ifNull: ['$ratingCount', 0] }, 1] } } }]);
+      await MentorProfile.updateOne({ user: session.mentor }, [{ $set: { ratingAverage: { $round: [{ $divide: [{ $add: [{ $multiply: [{ $ifNull: ['$ratingAverage', 0] }, { $ifNull: ['$ratingCount', 0] }] }, rating] }, { $add: [{ $ifNull: ['$ratingCount', 0] }, 1] }] }, 2] }, ratingCount: { $add: [{ $ifNull: ['$ratingCount', 0] }, 1] } } }], { updatePipeline: true });
       res.status(201).json({ ok: true });
     } catch (err) { next(err); }
   });
