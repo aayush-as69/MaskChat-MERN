@@ -21,8 +21,8 @@
     "express-rate-limit": "^8.7.5",
     "helmet": "^8.0.0",
     "jsonwebtoken": "^9.0.2",
-    "mongoose": "^8.9.5",
-    "nodemailer": "^10.6.1",
+    "mongoose": "^9.13.2",
+    "nodemailer": "^10.6.3",
     "openid-client": "^6.9.1",
     "socket.io": "^4.8.1",
     "zod": "^4.6.7"
@@ -30,13 +30,13 @@
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "eslint": "^10.16.0",
-    "globals": "^15.14.0",
+    "globals": "^17.15.0",
     "jose": "^6.2.19",
     "socket.io-client": "^4.8.4",
     "supertest": "^7.0.0"
   },
   "optionalDependencies": {
-    "@aws-sdk/client-s3": "^3.1183.0",
+    "@aws-sdk/client-s3": "^3.1184.0",
     "@socket.io/redis-adapter": "^8.3.0",
     "redis": "^6.4.0"
   }
