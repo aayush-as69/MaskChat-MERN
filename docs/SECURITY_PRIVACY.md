@@ -14,29 +14,35 @@
 - Mentor application/document review and privilege decisions generate audit events. Rejected applications have their uploaded document removed.
 - Forum posts/replies are institution-scoped, validated, rendered as text in React, and can be reported to the moderation queue.
 - The AI gateway keeps provider credentials server-side, applies limits, rejects obvious email/phone patterns, and does not automatically attach account identity or chat history.
+- Logout, password change and password reset increment `tokenVersion`, invalidating every session and disconnecting live sockets; bans also disconnect sockets.
+- Institutional OIDC sign-in (PKCE, state, nonce, verified-email and mapped-domain checks) sets the trusted `institutionVerifiedAt` that production requires. See [SSO_SETUP.md](SSO_SETUP.md).
+- ID documents can be stored on a private volume or in S3-compatible storage, optionally encrypted with AES-256-GCM (`ID_ENCRYPTION_KEY`), and purged after `ID_RETENTION_DAYS`.
+- Users can export their data (`GET /api/v1/account/export`) and delete their account (`DELETE /api/v1/account`), which anonymises the user record.
+- Notifications/AI usage and audit records expire through TTL indexes (`NOTIFICATION_RETENTION_DAYS`, `AUDIT_RETENTION_DAYS`).
+- With `REDIS_URL`, rate-limit counters are shared across instances (falling back to per-instance memory if Redis is unavailable).
 
 ## Public demo accounts
 When `DEMO_MODE=true`, two shared `isDemo` accounts (student, mentor) can be entered via `POST /api/v1/auth/demo`. They are passwordless, institution-scoped to "Demo University", limited to short-lived sessions carrying a `demo` claim, and rejected by `requireAuth` and the Socket.IO handshake if `DEMO_MODE` is off or the token lacks that claim. Global moderation and admin surfaces are not reachable, and reports, mentor applications, ID uploads, recommendations and AI calls are blocked for them. Because the accounts are shared, treat everything entered in the demo as public.
 
 ## Important limitations
 
-- A live institutional OIDC/SSO or trusted-token integration is not connected to the MERN backend. Production registration remains disabled and production auth rejects users without a trusted `institutionVerifiedAt` value. Do not manually set that field to bypass institutional verification.
+- OIDC sign-in is implemented and tested against a mock IdP in CI, but has not been run against a real institutional identity provider. Production auth rejects users without a trusted `institutionVerifiedAt` value. Do not manually set that field to bypass institutional verification.
 - `INSTITUTION_DOMAINS` is a configuration list, not proof of enrollment. The domain must be confirmed by the institution. The enrollment-year pattern is only a signal; it is not a trusted academic record.
-- The filesystem ID storage adapter requires a private persistent volume in production. A private object-storage adapter, automated retention job, backup lifecycle policy, and full account data deletion workflow remain to be completed before production.
+- The filesystem ID storage adapter requires a private persistent volume in production; the S3 adapter needs a private bucket with appropriate policies. Backup lifecycle policy and restore drills remain the operator's responsibility.
 - The code checks file signatures and size but does not run antivirus or prove that an ID is authentic. Human review or an institution-authorized verification service is required.
 - Duplicate document/image matching and automated ID fraud detection are not implemented. The app records events that can help reviewers investigate suspicious activity.
 - The current code does not provide end-to-end encryption. HTTPS/WSS protects transport when correctly configured; pseudonymous aliases do not prevent all identity inference.
 - Mentor cohort/academic-year checks are preliminary. Reviewers must verify conflicting or unclear evidence against institutional policy. Three recommendations support a junior application but do not automatically approve it.
 - Recommendation reputation thresholds are configuration defaults (`4.5/5` and `5` rated sessions), not an institution-approved policy. Configure them with the project guide/institution.
-- Forum has core post/reply/vote/accepted-answer/report flows, but a complete moderator UI for all forum actions, reply editing/deletion, robust search indexing, and full pagination controls remain incomplete.
-- The AI endpoint is OpenAI-compatible and has not been live-tested. PII pattern checks are heuristic and cannot guarantee that all personal information is removed. Configure provider privacy/retention settings before use.
-- The MERN app persists messages; automated message retention/deletion and account export/deletion workflows are not implemented.
-- Redis-based distributed Socket.IO coordination and shared metrics/alert delivery are not yet implemented. Matching queues, group-session lifecycle controls, and a basic operational dashboard/incident workflow are implemented but remain unverified in a live multi-user environment. Daily rotating aliases are intentionally excluded.
+- Forum has post/reply/vote/accepted-answer/report flows, paginated post listing, and audited moderator remove/lock/unlock/restore for posts. Full-text search indexing is not implemented.
+- The AI endpoint is OpenAI-compatible and has not been live-tested; there are no mocked-provider tests yet. PII pattern checks are heuristic and cannot guarantee that all personal information is removed. Configure provider privacy/retention settings before use.
+- The MERN app persists messages; there is no automated message retention window. Account deletion anonymises the user.
+- The Redis Socket.IO adapter and shared rate limits are implemented and covered by a two-instance integration test, but metrics remain in-process and there is no external alert delivery. Matching queues, group sessions and the operations dashboard have integration coverage but are unverified with real users. Daily rotating aliases are intentionally excluded.
 - Message filters are heuristic and cannot guarantee safety. They are not a substitute for human moderation or a specialized safety service.
 
 ## Before production
 
-1. Integrate and test institution-approved authentication; confirm the official GCET domain and cohort policy.
+1. Test OIDC against the institution's identity provider; confirm the official GCET domain and cohort policy.
 2. Create a trusted initial admin account through a controlled operator process; never grant admin solely by email domain.
 3. Configure private persistent ID storage, backups, retention, and deletion controls.
 4. If upgrading an existing database from the earlier build, run `npm --workspace server run migrate:message-idempotency` before deployment. Then run `npm audit`, the complete server/client test suites, MongoDB-backed tests, and two-browser Socket.IO tests.

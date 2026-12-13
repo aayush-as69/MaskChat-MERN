@@ -23,7 +23,7 @@
 |---|---|---|
 | Notifications, AI usage records | `NOTIFICATION_RETENTION_DAYS` | 90 days (TTL index) |
 | Audit log | `AUDIT_RETENTION_DAYS` | 180 days (TTL index) |
-| Mentor ID documents | `ID_RETENTION_DAYS` | 0 = keep until decision purge job runs |
+| Mentor ID documents | `ID_RETENTION_DAYS` | 0 = keep; otherwise purged N days after the application is finished (job runs every 6 hours on `RUN_WORKER=true` instances) |
 | Password reset tokens | fixed | 30 minutes, single use |
 Changing a TTL setting requires re-syncing indexes (`collMod` or drop and recreate the TTL index).
 
@@ -31,4 +31,4 @@ Changing a TTL setting requires re-syncing indexes (`collMod` or drop and recrea
 MongoDB backups (Atlas snapshots or `mongodump`) must be configured by the operator; this repository does not do it. Test a restore before pilot launch. Private ID uploads live in `PRIVATE_UPLOAD_DIR` (default) or in an S3-compatible bucket when `ID_STORAGE=s3` (`S3_BUCKET`, `S3_REGION`, optional `S3_ENDPOINT`, `S3_SSE`). Enable bucket versioning/backups there, and set `ID_ENCRYPTION_KEY` so documents are also encrypted by the app before upload; back the key up separately.
 
 ## Institutional sign-in (OIDC)
-Set `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_REDIRECT_URI` (`https://api.example/api/v1/auth/sso/callback`) and `SSO_INSTITUTION_MAP` (`{"college.edu":"Example University"}`). Only verified emails on mapped domains are accepted. The flow is covered by a mock-IdP integration test in CI but has not been run against a real identity provider; test with your IdP's staging tenant before enabling in production.
+Set `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_REDIRECT_URI` (`https://api.example/api/v1/auth/sso/callback`) and `SSO_INSTITUTION_MAP` (`{"college.edu":"Example University"}`). Only verified emails on mapped domains are accepted. The flow is covered by a mock-IdP integration test in CI but has not been run against a real identity provider; test with your IdP's staging tenant before enabling in production. Details: [SSO_SETUP.md](SSO_SETUP.md).
